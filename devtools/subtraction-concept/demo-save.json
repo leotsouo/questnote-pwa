@@ -1,0 +1,20 @@
+{
+  "note": "Neutral demo data shared by capture.mjs (seeds the real app through its services) and concept.js (?demo=1). Not an IndexedDB or backup format.",
+  "tasks": [
+    { "content": "回信給房東", "priority": "high", "when": "overdue", "done": false },
+    { "content": "買牛奶和雞蛋", "priority": "normal", "when": "today", "done": false },
+    { "content": "預約牙醫", "priority": "normal", "when": "today", "done": false, "note": "週四下午以後才有空" },
+    { "content": "整理報稅資料", "priority": "high", "when": "today", "done": false, "subtasks": ["找扣繳憑單", "列出捐款收據"] },
+    { "content": "散步三十分鐘", "priority": "low", "when": "today", "done": true },
+    { "content": "讀完第三章", "priority": "normal", "when": "today", "done": true },
+    { "content": "寄出生日卡片", "priority": "normal", "when": "tomorrow", "done": false }
+  ],
+  "habits": [
+    { "name": "喝八杯水", "frequency": "daily", "doneToday": false },
+    { "name": "睡前伸展", "frequency": "daily", "doneToday": false },
+    { "name": "寫三行日記", "frequency": "daily", "doneToday": true }
+  ],
+  "companion": "pet_n01",
+  "collection": ["pet_n01", "pet_ur10"],
+  "wallet": { "stardust": 1000, "adventureEnergy": 20 }
+}
