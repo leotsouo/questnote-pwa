@@ -525,26 +525,6 @@ registerScreen('today', {
   },
 });
 
-/* ---------- Placeholders for screens still being designed ---------- */
-
-const PLACEHOLDERS = {
-  companion: ['夥伴', 'today', '今天'],
-  'companion/summon': ['召喚', 'companion', '夥伴'],
-  'companion/collection': ['收藏', 'companion', '夥伴'],
-  'companion/expedition': ['探險', 'companion', '夥伴'],
-  'companion/workshop': ['工坊', 'companion', '夥伴'],
-  'companion/achievements': ['成就', 'companion', '夥伴'],
-  settings: ['設定', 'today', '今天'],
-};
-
-for (const [route, [title, parent, parentLabel]] of Object.entries(PLACEHOLDERS)) {
-  registerScreen(route, {
-    render(root) {
-      root.innerHTML = `<div class="placeholder"><h1 class="page-title">${title}</h1><p class="muted">這一頁還在整理</p><a class="back-link" href="#/${parent}">回到${parentLabel}</a></div>`;
-    },
-  });
-}
-
 /* ---------- Start ---------- */
 
 addEventListener('hashchange', onRoute);
@@ -552,5 +532,8 @@ document.addEventListener('click', (event) => {
   if (!event.target.matches?.('input[type="date"]')) return;
   try { event.target.showPicker?.(); } catch { /* Some browsers refuse; the native field still works. */ }
 });
-onRoute();
-load();
+// screens.js imports this file, so it loads after this module finishes; start routing once its screens are registered.
+import('./screens.js').catch(() => {}).finally(() => {
+  onRoute();
+  load();
+});
