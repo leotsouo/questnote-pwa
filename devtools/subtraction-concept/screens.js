@@ -189,7 +189,7 @@ defineScreen('companion/summon', {
 
     const rates = Object.entries(pool.rates || {}).map(([rarity, rate]) => `${rarity} ${Math.round(rate * 1000) / 10}%`).join('、');
     const rules = summonUi.rules
-      ? `<p class="note">${pool.name}的公開機率：${esc(rates)}。這個原型只是示範流程，每次會依序給你還沒遇見的夥伴，不會真的抽。</p>`
+      ? `<p class="note">${esc(pool.name)}的公開機率：${esc(rates)}。這個原型只是示範流程，每次會依序給你還沒遇見的夥伴，不會真的抽。</p>`
       : '';
     root.insertAdjacentHTML('beforeend', `<p class="muted">${esc(pool.name)}</p>
       ${stage}
@@ -263,21 +263,17 @@ defineScreen('companion/collection', {
       const have = met();
       root.querySelector('#collection-count').textContent = `已遇見 ${have.size} / ${api.pets.length}`;
       const query = collectionUi.query.trim().toUpperCase();
-      const shown = api.pets.filter((pet) => !query || pet.rarity === query || (have.has(pet.id) && pet.name.toUpperCase().includes(query)));
-      if (!shown.length) {
-        grid.innerHTML = '<p class="empty-line">沒有符合的夥伴。換個字，或清掉搜尋看看。</p>';
-        return;
-      }
-      let html = '<ul class="grid">';
+      const shown = api.pets.filter((pet) => have.has(pet.id) && (!query || pet.rarity === query || pet.name.toUpperCase().includes(query)));
+      const unmet = api.pets.filter((pet) => !have.has(pet.id)).length;
+      let html = shown.length ? '<ul class="grid">' : `<p class="empty-line">${query ? '找不到符合的夥伴' : '還沒有遇見的夥伴'}</p>`;
       shown.forEach((pet, index) => {
-        const known = have.has(pet.id);
-        const open = known && collectionUi.openId === pet.id;
-        html += `<li class="cell"><button type="button" class="cell-button${known ? '' : ' is-unmet'}" data-id="${esc(pet.id)}" ${known ? `aria-expanded="${open}" aria-label="${esc(pet.name)}"` : 'aria-label="還沒遇見" aria-disabled="true"'}><img src="${esc(pet.src)}" alt="" width="110" height="110" loading="lazy"></button></li>`;
+        const open = collectionUi.openId === pet.id;
+        html += `<li class="cell"><button type="button" class="cell-button" data-id="${esc(pet.id)}" aria-expanded="${open}" aria-label="${esc(pet.name)}"><img src="${esc(pet.src)}" alt="" width="110" height="110" loading="lazy"></button></li>`;
         const rowEnd = index % 3 === 2 || index === shown.length - 1;
-        const openPet = rowEnd && shown.slice(index - (index % 3), index + 1).find((entry) => entry.id === collectionUi.openId && have.has(entry.id));
+        const openPet = rowEnd && shown.slice(index - (index % 3), index + 1).find((entry) => entry.id === collectionUi.openId);
         if (openPet) html += detailHtml(openPet);
       });
-      grid.innerHTML = `${html}</ul>`;
+      grid.innerHTML = `${html}${shown.length ? '</ul>' : ''}${unmet ? `<p class="muted rest">還有 ${unmet} 位沒遇見</p>` : ''}`;
     };
 
     const detailHtml = (pet) => {
@@ -306,7 +302,7 @@ defineScreen('companion/collection', {
         api.status(`${pet.name}成為夥伴了`, { actionLabel: '復原', onAction: () => { model.companion = before; paint(); } });
         return;
       }
-      if (!met().has(pet.id)) return;
+      if (!pet || !met().has(pet.id)) return;
       collectionUi.openId = collectionUi.openId === pet.id ? null : pet.id;
       paint();
       root.querySelector(`.cell-button[data-id="${pet.id}"]`)?.focus({ preventScroll: true });
@@ -316,7 +312,7 @@ defineScreen('companion/collection', {
 
 /* ---------- Expedition ---------- */
 
-const expeditionUi = { openId: null, teams: {} };
+const expeditionUi = { openId: null, teams: {}, closedOpen: false };
 
 defineScreen('companion/expedition', {
   title: '探險',
@@ -351,10 +347,15 @@ defineScreen('companion/expedition', {
         <p class="muted">消耗 ${area.energyCost} 行動力 · 現有 ${model.wallet.adventureEnergy}</p>${block}</div>`;
     };
 
-    root.insertAdjacentHTML('beforeend', `<ul class="list">${data.areas.map((area) => {
+    const areaRow = (area) => {
       const open = expeditionUi.openId === area.id;
       return `<li class="block"><button type="button" class="link-row" data-act="open" data-id="${esc(area.id)}" aria-expanded="${open}"><span class="link-name">${esc(area.name)}</span><span class="link-meta">${minutesText(area.durationMinutes)} · ${esc(stateWord(area))}</span><span class="chevron${open ? ' is-open' : ''}" aria-hidden="true">›</span></button>${open ? panel(area) : ''}</li>`;
-    }).join('')}</ul>`);
+    };
+    const isOpen = (area) => DEMO_UNLOCKED.includes(area.id);
+    const closed = data.areas.filter((area) => !isOpen(area));
+    root.insertAdjacentHTML('beforeend', `<ul class="list areas">${data.areas.filter(isOpen).map(areaRow).join('')}</ul>
+      ${closed.length ? `<details class="more"${expeditionUi.closedOpen ? ' open' : ''}><summary>還沒開放的地區（${closed.length}）</summary><ul class="list">${closed.map(areaRow).join('')}</ul></details>` : ''}`);
+    root.querySelector('details')?.addEventListener('toggle', (event) => { expeditionUi.closedOpen = event.target.open; });
 
     root.onclick = (event) => {
       const control = event.target.closest('[data-act]');
@@ -491,7 +492,7 @@ registerScreen('settings', {
     root.innerHTML = `<a class="back-link" href="#/today">‹ 今天</a>
       <h1 class="page-title">設定</h1>
       <section class="group" aria-labelledby="g-size"><h2 class="group-title" id="g-size">字級</h2>
-        <div role="radiogroup" aria-labelledby="g-size">${FONT_SIZES.map(([label], index) => `<button type="button" class="option" role="radio" aria-checked="${settingsUi.size === index}" data-size="${index}"><span>${label}</span><span class="tick" aria-hidden="true">${settingsUi.size === index ? '✓' : ''}</span></button>`).join('')}</div>
+        <div role="group" aria-labelledby="g-size">${FONT_SIZES.map(([label], index) => `<button type="button" class="option" aria-pressed="${settingsUi.size === index}" data-size="${index}"><span>${label}</span><span class="tick" aria-hidden="true">${settingsUi.size === index ? '✓' : ''}</span></button>`).join('')}</div>
       </section>
       <section class="group" aria-labelledby="g-remind"><h2 class="group-title" id="g-remind">提醒</h2>
         <div class="option"><span id="remind-label">每天提醒我</span>

@@ -395,13 +395,13 @@ textarea.input { resize: vertical; line-height: 1.5; }
 .cell-button { display: block; width: 100%; padding: 0; border: 0; border-radius: 12px; background: var(--surface); overflow: hidden; }
 .cell-button img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; }
 .cell-button[aria-expanded='true'] { outline: 2px solid var(--acc); outline-offset: -2px; }
-.cell-button.is-unmet { cursor: default; }
-.cell-button.is-unmet img { filter: brightness(0); opacity: 0.25; }
 .detail { grid-column: 1 / -1; display: grid; justify-items: start; gap: 6px; padding: 8px 0 16px; }
 .detail-name { margin: 0; font-size: 20px; font-weight: 700; }
 .detail-name .meta { margin-left: 8px; }
 .detail-lore { margin: 0 0 8px; }
 
+.rest { margin: 16px 0 0; }
+.page-title + .areas { margin-top: 16px; }
 .block { border-bottom: 1px solid var(--surface); }
 .block .link-row { border-bottom: 0; }
 .panel { display: grid; gap: 12px; padding: 0 0 20px; }

@@ -84,6 +84,7 @@ function onRoute() {
   }
   const changed = currentRoute !== null && currentRoute !== route;
   currentRoute = route;
+  if (changed) for (const id of [...todayUi.settling.keys()]) clearSettle(id);
   dockSlot.replaceChildren();
   document.querySelectorAll('[data-nav]').forEach((link) => {
     const active = route === link.dataset.nav || route.startsWith(`${link.dataset.nav}/`);
@@ -96,6 +97,13 @@ function onRoute() {
 }
 
 function render() {
+  const hadFocus = screenEl.contains(document.activeElement);
+  paint();
+  // A rebuild drops the focused element; keep keyboard and screen-reader users on the page, not on <body>.
+  if (hadFocus && !screenEl.contains(document.activeElement)) screenEl.focus({ preventScroll: true });
+}
+
+function paint() {
   screenEl.onclick = screenEl.oninput = screenEl.onchange = screenEl.onkeydown = null;
   if (loadState === 'loading') {
     screenEl.innerHTML = `<div class="skeleton" aria-busy="true" aria-label="載入中">${'<div class="skeleton-row"><i class="skeleton-dot"></i><i class="skeleton-bar"></i></div>'.repeat(3)}</div>`;
@@ -204,7 +212,7 @@ async function load() {
 /* ---------- Today ---------- */
 
 const REMARKS = ['慢慢來，一件一件就好。', '我在旁邊，陪你把今天過完。', '先挑最小的那件開始吧。', '做不完也沒關係，明天還在。'];
-const todayUi = { expandedId: null, originalTitle: '', doneOpen: false, settling: new Set(), pick: null, nextId: 1 };
+const todayUi = { expandedId: null, originalTitle: '', originalDate: null, doneOpen: false, settling: new Map(), pick: null, nextId: 1 };
 
 function monthDay(dateString) {
   const [, month, day] = dateString.split('-').map(Number);
@@ -298,13 +306,22 @@ function focusPendingAt(index) {
   (checks[Math.min(index, checks.length - 1)] || screenEl).focus({ preventScroll: !checks.length });
 }
 
-function scheduleNote(task, today) {
-  if (task.done || !task.date || task.date <= today) return;
-  const tomorrow = localDate(addDays(new Date(), 1));
-  status(task.date === tomorrow ? '排到明天了' : `排到${monthDay(task.date)}了`, {
-    actionLabel: '改回今天',
-    onAction: () => { task.date = localDate(new Date()); render(); },
+/** One status line whose action puts the task back to prev.date (and prev.title when given). */
+function undoNote(text, task, today, prev, label) {
+  status(text, {
+    actionLabel: label || (prev.date === today ? '改回今天' : '復原'),
+    onAction: () => {
+      task.date = prev.date;
+      if (prev.title !== undefined) task.title = prev.title;
+      render();
+    },
   });
+}
+
+function scheduleNote(task, today, prev) {
+  if (task.done || !task.date || task.date <= today || prev.date === task.date) return;
+  const tomorrow = localDate(addDays(new Date(), 1));
+  undoNote(task.date === tomorrow ? '排到明天了' : `排到${monthDay(task.date)}了`, task, today, prev);
 }
 
 function collapse({ focus = true } = {}) {
@@ -314,7 +331,12 @@ function collapse({ focus = true } = {}) {
   if (!task.title.trim()) task.title = todayUi.originalTitle;
   render();
   if (focus && !focusLater(`[data-id="${task.id}"] .title`)) screenEl.focus({ preventScroll: true });
-  scheduleNote(task, localDate(new Date()));
+  scheduleNote(task, localDate(new Date()), { date: todayUi.originalDate });
+}
+
+function clearSettle(id) {
+  clearTimeout(todayUi.settling.get(id));
+  todayUi.settling.delete(id);
 }
 
 function toggle(id) {
@@ -323,6 +345,7 @@ function toggle(id) {
   const reward = model.habits.includes(item) ? REWARD.habit : REWARD.task;
   const today = localDate(new Date());
   if (item.done) {
+    clearSettle(id);
     item.done = false;
     item.doneDate = null;
     model.wallet.stardust = Math.max(0, model.wallet.stardust - reward);
@@ -333,7 +356,10 @@ function toggle(id) {
   }
   const checks = [...screenEl.querySelectorAll('.list-pending .check')];
   const index = checks.findIndex((check) => check.closest('[data-id]').dataset.id === id);
-  if (todayUi.expandedId === id) todayUi.expandedId = null;
+  if (todayUi.expandedId === id) {
+    if (!item.title.trim()) item.title = todayUi.originalTitle;
+    todayUi.expandedId = null;
+  }
   item.done = true;
   item.doneDate = today;
   model.wallet.stardust += reward;
@@ -341,16 +367,19 @@ function toggle(id) {
   const row = screenEl.querySelector(`[data-id="${id}"]`);
   row.classList.add('is-done');
   row.querySelector('.check').setAttribute('aria-pressed', 'true');
-  todayUi.settling.add(id);
-  setTimeout(() => {
+  todayUi.settling.set(id, setTimeout(() => {
     todayUi.settling.delete(id);
+    if (!item.done || currentRoute !== 'today') return;
+    const active = document.activeElement;
+    const refocus = !active || active === document.body || row.contains(active);
     render();
-    focusPendingAt(Math.max(index, 0));
-  }, REDUCED_MOTION.matches ? 0 : 450);
+    if (refocus) focusPendingAt(Math.max(index, 0));
+  }, REDUCED_MOTION.matches ? 0 : 450));
   status(`完成了。+${reward} 星塵`, {
     actionLabel: '復原',
     onAction: () => {
       if (!item.done) return;
+      clearSettle(id);
       item.done = false;
       item.doneDate = null;
       model.wallet.stardust = Math.max(0, model.wallet.stardust - reward);
@@ -386,6 +415,7 @@ function onTodayClick(event) {
     if (todayUi.expandedId) collapse({ focus: false });
     todayUi.expandedId = id;
     todayUi.originalTitle = findItem(id).title;
+    todayUi.originalDate = findItem(id).date;
     render();
     focusLater(`[data-id="${id}"] .title`);
   } else if (act === 'collapse') collapse();
@@ -423,7 +453,7 @@ function onTodayChange(event) {
 }
 
 function onTodayKeydown(event) {
-  if (event.key === 'Escape' && todayUi.expandedId && event.target.closest('.is-open')) {
+  if (event.key === 'Escape' && !event.isComposing && todayUi.expandedId && event.target.closest('.is-open')) {
     event.preventDefault();
     collapse();
     return;
@@ -454,6 +484,7 @@ function quickAddHtml() {
 
 function mountQuickAdd() {
   dockSlot.innerHTML = quickAddHtml();
+  todayUi.pick = null;
   const input = document.getElementById('quick-add');
   const go = document.getElementById('quick-add-go');
   const when = document.getElementById('quick-add-when');
@@ -471,7 +502,8 @@ function mountQuickAdd() {
   };
   const add = () => {
     const now = new Date();
-    const parsed = parseQuickAdd(input.value, now);
+    const raw = input.value.trim();
+    const parsed = parseQuickAdd(raw, now);
     if (!parsed) return;
     const today = localDate(now);
     const date = todayUi.pick === 'tomorrow' ? localDate(addDays(now, 1)) : todayUi.pick || parsed.date;
@@ -481,10 +513,14 @@ function mountQuickAdd() {
     sync();
     render();
     input.focus();
-    if (date > today) scheduleNote(task, today);
+    // Undo goes back to today with the text exactly as typed (a prefix like 「今天」 may have been stripped).
+    const typed = { date: today, title: raw };
+    if (date > today) scheduleNote(task, today, typed);
+    else if (date < today) undoNote('加進清單了，日期已經過了', task, today, typed);
     else {
       screenEl.querySelector(`[data-id="${task.id}"]`)?.scrollIntoView({ block: 'nearest' });
-      status('加進今天了', { ms: 2500 });
+      if (parsed.content === raw) status('加進今天了', { ms: 2500 });
+      else undoNote('加進今天了', task, today, typed, '復原');
     }
   };
   input.addEventListener('input', sync);
