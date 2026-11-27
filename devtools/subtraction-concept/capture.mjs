@@ -43,7 +43,12 @@ function provenance() {
   return { capturedAt: new Date().toISOString(), commit: git('rev-parse', '--short', 'HEAD'), dirty: git('status', '--porcelain') !== '' };
 }
 
-const settle = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+// Wait out view fades and modal slides (finite animations only, capped at 1.5 s) so a shot is never mid-transition.
+const settle = (page) => page.evaluate(async () => {
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const finite = document.getAnimations().filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+  await Promise.race([Promise.allSettled(finite.map((animation) => animation.finished)), new Promise((resolve) => setTimeout(resolve, 1500))]);
+});
 
 /** Runs in the page: visible, enabled interactive elements on home. cfg = { cardSelector, dotSelector, navSelector }. */
 function measureHome(cfg) {
