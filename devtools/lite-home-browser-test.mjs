@@ -293,7 +293,195 @@ try {
   await shot('home-light.png');
   step('light variant');
 
-  // 11. No errors.
+  /* ---------- V3.19.0 partner page and two entries (docs/lite-partner-spec.md) ---------- */
+  const visibleNav = () => page.evaluate(() => [...document.querySelectorAll('.bottom-nav .nav-item')]
+    .filter((item) => item.getClientRects().length > 0).map((item) => item.dataset.view));
+  const activeNav = () => page.evaluate(() => document.querySelector('.bottom-nav .nav-item.active')?.dataset.view);
+  const activeView = () => page.evaluate(() => document.querySelector('.view.active')?.id);
+  const navTo = (name) => page.locator(`.bottom-nav .nav-item[data-view="${name}"]`).click();
+  const setTheme = (theme) => page.evaluate(async (name) => {
+    const prefs = await import('/src/preferencesService.js');
+    await prefs.setTheme(name);
+    prefs.applyThemeToDocument(name);
+  }, theme);
+  const toastsGone = () => page.waitForFunction(() => ![...document.querySelectorAll('#toast-container > *')].some((el) => el.getBoundingClientRect().height > 0), null, { timeout: 15000 });
+
+  // 12. Two entries while on; the old five come back when it is off.
+  assert.deepEqual(await visibleNav(), ['tasks', 'partner'], 'lite on: only 今天 and 夥伴');
+  assert.equal(await page.locator('.nav-item[data-view="tasks"] .nav-label').textContent(), '今天');
+  const navIcon = (name) => page.locator(`.bottom-nav .nav-item[data-view="${name}"] .twilight-icon svg`).innerHTML();
+  const [todayIcon, partnerIcon] = [await navIcon('tasks'), await navIcon('partner')];
+  assert.ok(todayIcon && partnerIcon && todayIcon !== partnerIcon, '今天 and 夥伴 have different icons');
+  await view('settings');
+  assert.equal(await activeNav(), 'partner', 'settings selects 夥伴');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === undefined);
+  assert.deepEqual(await visibleNav(), ['tasks', 'gacha', 'collection', 'expedition', 'more'], 'lite off: the five entries');
+  assert.equal(await page.locator('.nav-item[data-view="tasks"] .nav-label').textContent(), '任務');
+  assert.equal(await activeNav(), 'more', 'settings selects 更多 again');
+  await view('partner');
+  assert.equal(await activeView(), 'view-tasks', 'lite off: the partner page is not reachable');
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  assert.deepEqual(await visibleNav(), ['tasks', 'partner']);
+  step('nav: two entries on, five entries off, partner unreachable while off');
+
+  // 13. The partner page, light (sweet), dark (default) and 320 wide.
+  await navTo('partner');
+  await page.locator('#view-partner.active').waitFor();
+  assert.equal(await activeNav(), 'partner');
+  await page.waitForFunction(() => ['gacha', 'collection', 'expedition', 'workshop', 'achievements']
+    .every((row) => document.querySelector(`[data-lh-word="${row}"]`)?.textContent.trim()));
+  const words = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-lh-word]')].map((el) => [el.dataset.lhWord, el.textContent])));
+  assert.match(words.collection, /^\d+ \/ \d+$/, `collection word: ${words.collection}`);
+  assert.ok(['可以召喚', '星塵還不夠'].includes(words.gacha), words.gacha);
+  assert.ok(['探險中', '有人回來了', '隊伍待命'].includes(words.expedition), words.expedition);
+  assert.ok(['可以製作', '材料還不夠'].includes(words.workshop), words.workshop);
+  assert.ok(['有可以領取的', '慢慢來'].includes(words.achievements), words.achievements);
+  assert.equal(await page.locator('#view-partner .lp-name').textContent(), '灰影幼狼');
+  assert.match(await page.locator('#view-partner .lp-bond').textContent(), /^親密度 Lv\.\d+$/);
+  const rowHeights = await page.locator('#view-partner .lp-row').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+  assert.ok(rowHeights.length === 6 && rowHeights.every((height) => height >= 48), `rows at least 48px: ${rowHeights}`);
+  assert.ok(await overflow() <= 0, 'partner 390: no horizontal overflow');
+  await toastsGone();
+  await shot('partner-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await toastsGone();
+  await shot('partner-dark.png');
+  await setTheme('twilight');
+  await page.waitForFunction(() => document.body.dataset.theme === 'twilight' || document.documentElement.dataset.theme === 'twilight');
+  await toastsGone();
+  await shot('partner-twilight.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'partner 320: no horizontal overflow');
+  await shot('partner-320.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#view-partner .lp-art-button').click();
+  await page.locator('#modal-overlay.open .pet-detail__feed-button').waitFor();
+  await page.locator('#modal-close').click();
+  await page.locator('#modal-overlay.open').waitFor({ state: 'detached' }).catch(() => page.waitForFunction(() => !document.querySelector('#modal-overlay.open')));
+  step('partner page: real words, 48px rows, no overflow at 390 and 320, art opens the detail with 餵食');
+
+  // 14. Every row reaches its screen with 夥伴 selected; workshop and achievements go back to the partner page.
+  for (const [row, target] of [['gacha', 'view-gacha'], ['collection', 'view-collection'], ['expedition', 'view-expedition'],
+    ['workshop', 'view-workshop'], ['achievements', 'view-achievements'], ['more', 'view-more']]) {
+    await navTo('partner');
+    await page.locator(`#view-partner [data-lh-go="${row}"]`).click();
+    await page.locator(`#${target}.active`).waitFor();
+    assert.equal(await activeNav(), 'partner', `${row}: 夥伴 stays selected`);
+    if (row === 'workshop' || row === 'achievements') {
+      await page.locator(`#${target} .page-back-btn`).click();
+      await page.locator('#view-partner.active').waitFor();
+    }
+    // The first gacha visit plays the pool debut after a short delay; skip it like the layout tour does.
+    const debut = page.locator('.dream-debut-skip');
+    if (row === 'gacha' && await debut.waitFor({ timeout: 2000 }).then(() => true, () => false)) {
+      await debut.click();
+      await page.locator('.dream-debut-overlay').waitFor({ state: 'hidden' });
+    }
+  }
+  // Entered from 更多, the same back button keeps going to 更多.
+  await page.locator('#view-more [data-goto="workshop"]').click();
+  await page.locator('#view-workshop.active').waitFor();
+  await page.locator('#view-workshop .page-back-btn').click();
+  await page.locator('#view-more.active').waitFor();
+  await page.locator('#view-more .lp-back').click();
+  await page.locator('#view-partner.active').waitFor();
+  step('rows reach their screens; back goes to 夥伴 from the partner page and to 更多 from 更多');
+
+  // 15. 更多 -> 每日 screen -> back to 更多 -> 今天.
+  // The summon page's 「前往每日祝福」 entry (shown only before checking in) lands on the 每日 screen, not the hidden old home.
+  await view('gacha');
+  await page.locator('#view-gacha.active').waitFor();
+  await page.evaluate(() => {
+    const entry = document.querySelector('#view-gacha [data-action="go-home-daily-blessing"]');
+    if (entry) { entry.dataset.testRealEntry = 'yes'; return; }
+    const stub = Object.assign(document.createElement('button'), { type: 'button', id: 'test-daily-entry' });
+    stub.dataset.action = 'go-home-daily-blessing';
+    document.getElementById('view-gacha').append(stub);
+  });
+  // A DOM click: the real entry may sit under the pool debut layer; the delegated handler is what is under test.
+  await page.evaluate(() => document.querySelector('#view-gacha [data-action="go-home-daily-blessing"]').click());
+  await page.waitForFunction(() => document.body.dataset.litePeek === 'daily');
+  assert.equal(await activeView(), 'view-tasks', '前往每日祝福 lands on the tasks view in the 每日 screen');
+  await page.locator('#homeDailyBlessingContainer').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('.home-hub__dot').evaluateAll((els) => els.filter((el) => el.getClientRects().length).length), 0, '每日: no visible hub dots');
+  await page.evaluate(() => document.getElementById('test-daily-entry')?.remove());
+  await navTo('partner');
+  await page.locator('#view-partner [data-lh-go="more"]').click();
+  await page.locator('#view-more.active').waitFor();
+  const dailyRow = page.locator('#view-more [data-scroll-daily-blessing]');
+  assert.equal(await dailyRow.locator('.more-menu-label').textContent(), '每日祝福與冒險任務');
+  await dailyRow.click();
+  await page.waitForFunction(() => document.body.dataset.litePeek === 'daily');
+  await page.locator('#homeDailyBlessingContainer').waitFor({ state: 'visible' });
+  assert.equal(await home.isHidden(), true, 'the lite home is hidden on the 每日 screen');
+  assert.equal(await page.locator('#lite-peek-back').isVisible(), true);
+  assert.equal(await page.locator('[data-lh="dock"]').isVisible(), false, 'no quick-add dock on the 每日 screen');
+  assert.equal(await activeNav(), 'partner');
+  assert.ok(await overflow() <= 0, '每日: no horizontal overflow');
+  await toastsGone();
+  await shot('daily-peek.png');
+  await page.locator('#lite-peek-back').click();
+  await page.locator('#view-more.active').waitFor();
+  assert.equal(await page.evaluate(() => document.body.dataset.litePeek), undefined, 'leaving clears the 每日 screen');
+  await dailyRow.click();
+  await page.waitForFunction(() => document.body.dataset.litePeek === 'daily');
+  await navTo('tasks');
+  await home.waitFor({ state: 'visible' });
+  assert.equal(await page.evaluate(() => document.body.dataset.litePeek), undefined);
+  assert.equal(await page.locator('#lite-add-input').isVisible(), true, 'the quick add is back on 今天');
+  assert.equal(await activeNav(), 'tasks');
+  step('更多 -> 每日 screen with the blessing panel, back to 更多, 今天 restores the lite home');
+
+  // 16. 更多 rows for the mailbox and the casino open their windows.
+  await navTo('partner');
+  await page.locator('#view-partner [data-lh-go="more"]').click();
+  await page.locator('#view-more.active').waitFor();
+  assert.equal(await page.locator('#view-more [data-lite-row="mailbox"]').isVisible(), true);
+  assert.equal(await page.locator('#view-more [data-lite-row="casino"]').isVisible(), true);
+  assert.equal(await page.locator('#view-more .more-menu-badge').evaluateAll((els) => els.filter((el) => el.getClientRects().length).length), 0, '更多: no visible badges');
+  const rowIcon = (key) => page.locator(`#view-more [data-lite-row="${key}"] .twilight-icon svg`).innerHTML();
+  const [mailIcon, casinoIcon] = [await rowIcon('mailbox'), await rowIcon('casino')];
+  assert.ok(mailIcon && casinoIcon && mailIcon !== casinoIcon, 'mailbox and casino rows have different icons');
+  assert.equal(await page.locator('#lite-peek-back').getAttribute('aria-label'), '返回更多');
+  assert.equal(await page.locator('#view-more .lp-back').getAttribute('aria-label'), '返回夥伴');
+  await toastsGone();
+  await shot('more-lite.png');
+  await page.locator('#view-more [data-lite-row="mailbox"]').click();
+  await page.locator('#global-mailbox-modal.open').waitFor();
+  await page.evaluate(async () => (await import('/src/ui.js')).closeGlobalMailbox());
+  await page.waitForFunction(() => !document.querySelector('#global-mailbox-modal.open'));
+  await page.locator('#view-more [data-lite-row="casino"]').click();
+  await page.locator('#modal-overlay.open #daily-race-panel').waitFor();
+  await page.locator('#modal-close').click();
+  await page.waitForFunction(() => !document.querySelector('#modal-overlay.open'));
+  step('更多: mailbox and casino rows open their windows');
+
+  // 17. Senior mode: the old navigation, the partner page unreachable, the lite-only rows gone.
+  await navTo('partner');
+  await page.locator('#view-partner.active').waitFor();
+  await view('settings');
+  await page.locator('label[for="reading-mode-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.readingMode === 'senior' && !document.getElementById('reading-mode-toggle').disabled);
+  const seniorNav = await visibleNav();
+  assert.ok(!seniorNav.includes('partner') && seniorNav.includes('tasks') && seniorNav.includes('more'), `senior nav: ${seniorNav}`);
+  assert.equal(await page.locator('.nav-item[data-view="tasks"] .nav-label').textContent(), '任務');
+  await view('partner');
+  assert.equal(await activeView(), 'view-tasks', 'senior: the partner page is not reachable');
+  await view('more');
+  assert.equal(await page.locator('#view-more .lite-only').evaluateAll((els) => els.filter((el) => el.getClientRects().length).length), 0, 'senior: no lite-only rows');
+  await view('settings');
+  await page.locator('label[for="reading-mode-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.readingMode === 'normal' && !document.getElementById('reading-mode-toggle').disabled);
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  step('senior mode restores the old navigation and hides the partner page');
+
+  // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);
   assert.deepEqual(pageErrors, []);

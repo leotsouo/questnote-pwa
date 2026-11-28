@@ -6,6 +6,7 @@ import { LITE_HOME_KEY, isLiteHomeAvailable, readLiteHomeFlag, writeLiteHomeFlag
 import {
   parseQuickAdd, buildLiteTodayList, splitContent, joinContent, completionStatusText, habitStatusText,
   formatLiteDate, formatShortDate, pickCompanionLine, CALM_LINE, UNDO_COMPLETE_TEXT, UNDO_HABIT_TEXT,
+  expeditionPhase, liteNavTarget, partnerNotice, partnerRowWords,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -341,10 +342,14 @@ test('source guard: every lite-home.css selector is scoped to the switched-on bo
     'body:not([data-lite-home="on"]) #lite-home',
     '#lite-home-toggle:disabled + .settings-toggle__switch',
     '.settings-lite-home .settings-toggle:has(#lite-home-toggle:disabled)',
+    'body:not([data-lite-home="on"]) .lite-only',
   ]);
   const selectors = cssSelectors(css);
   assert.ok(selectors.length > 80, `parsed ${selectors.length} selectors`);
-  assert.ok(selectors.includes('body[data-lite-home="on"]:has(#view-tasks.active) .bottom-nav'), 'rules inside @supports are checked');
+  // The nav rules no longer need @supports (V3.19.0 applies them on every view); the walker still enters it.
+  assert.deepEqual(cssSelectors('@supports selector(:has(*)) { a:has(b) { x: 1 } } @media (min-width: 1px) { c, d { x: 1 } }'), ['a:has(b)', 'c', 'd'],
+    'rules inside @supports and @media are checked');
+  assert.ok(selectors.includes('body[data-lite-home="on"] .bottom-nav'), 'the two-entry nav look is scoped to the switched-on body');
   assert.ok(selectors.includes('body[data-lite-home="on"] #lite-home *::after'), 'rules inside @media are checked, comma lists split');
   assert.ok(!selectors.some((selector) => /^\d+%$/.test(selector)), '@keyframes steps are not selectors');
   const loose = selectors.filter((selector) => !selector.startsWith('body[data-lite-home="on"]') && !exceptions.has(selector));
@@ -385,8 +390,97 @@ test('version, precache and stylesheet registration', () => {
   assert.ok(CACHE_NAME.includes(`-v${APP_VERSION.replace(/\./g, '')}`), `${CACHE_NAME} carries ${APP_VERSION}`);
   assert.ok(worker.includes(`const CACHE_NAME = '${CACHE_NAME}';`));
   assert.ok(worker.includes(`V${APP_VERSION}`), 'service worker header names the version');
-  for (const file of ['src/lite-home.css', 'src/liteHome.js', 'src/liteHomeCore.js', 'src/ui/liteHomeView.js']) {
+  for (const file of ['src/lite-home.css', 'src/liteHome.js', 'src/liteHomeCore.js', 'src/ui/liteHomeView.js', 'src/ui/litePartnerView.js']) {
     assert.ok(worker.includes(`'${file}',`), `${file} missing from PRECACHE_URLS`);
   }
   assert.match(indexHtml, /<link rel="stylesheet" href="src\/lite-home\.css">\s*<link rel="stylesheet" href="src\/seniorMode\.css">/);
+});
+
+/* ---------- V3.19.0 partner page and two entries (spec: docs/lite-partner-spec.md) ---------- */
+
+const partnerView = readRoot('src/ui/litePartnerView.js');
+const uiSource = readRoot('src/ui.js');
+const NOW = new Date('2026-11-28T12:00:00+08:00').getTime();
+const away = { endsAt: new Date(NOW + 60000).toISOString(), claimed: false };
+const back = { endsAt: new Date(NOW - 60000).toISOString(), claimed: false };
+
+test('partner row words: real facts, each one empty when it cannot be read', () => {
+  const full = partnerRowWords({ gacha: { stardust: 100, singleCost: 100 }, collection: { owned: 3, total: 40 },
+    expedition: null, workshop: { canCraft: true }, achievements: { claimable: 2 }, now: NOW });
+  assert.deepEqual(full, { gacha: '可以召喚', collection: '3 / 40', expedition: '隊伍待命', workshop: '可以製作', achievements: '有可以領取的' });
+  const short = partnerRowWords({ gacha: { stardust: 99, singleCost: 100 }, collection: { owned: 0, total: 40 },
+    expedition: away, workshop: { canCraft: false }, achievements: { claimable: 0 }, now: NOW });
+  assert.deepEqual(short, { gacha: '星塵還不夠', collection: '0 / 40', expedition: '探險中', workshop: '材料還不夠', achievements: '慢慢來' });
+  assert.equal(partnerRowWords({ expedition: back, now: NOW }).expedition, '有人回來了');
+  assert.equal(partnerRowWords({ expedition: { ...back, claimed: true }, now: NOW }).expedition, '隊伍待命');
+  const empty = { gacha: '', collection: '', expedition: '', workshop: '', achievements: '' };
+  assert.deepEqual(partnerRowWords(), empty, 'nothing known: every word empty, no throw');
+  assert.deepEqual(partnerRowWords({ gacha: { stardust: 5 }, collection: { owned: 1, total: 0 }, expedition: { endsAt: 'bad' },
+    workshop: { canCraft: 'yes' }, achievements: { claimable: NaN } }), empty, 'malformed facts stay empty');
+  assert.equal(partnerRowWords({ gacha: { stardust: 500, singleCost: 0 } }).gacha, '', 'a zero price is not a real price');
+});
+
+test('partner notice: only a returned expedition, and it only navigates', () => {
+  assert.deepEqual(partnerNotice({ expedition: back, now: NOW }), { text: '探險隊回來了', action: '去看看', goto: 'expedition' });
+  for (const expedition of [null, undefined, away, { ...back, claimed: true }]) {
+    assert.equal(partnerNotice({ expedition, now: NOW }), null);
+  }
+  assert.equal(partnerNotice(), null);
+  assert.deepEqual([expeditionPhase(undefined), expeditionPhase(null), expeditionPhase(away, NOW), expeditionPhase(back, NOW)],
+    ['', 'idle', 'away', 'returned']);
+});
+
+test('nav selection: 今天 only on the lite home itself, 夥伴 everywhere else', () => {
+  assert.equal(liteNavTarget('tasks'), 'tasks');
+  assert.equal(liteNavTarget('tasks', true), 'partner', 'the 「每日」 screen belongs to 夥伴');
+  for (const name of ['partner', 'gacha', 'collection', 'expedition', 'workshop', 'achievements', 'more', 'settings', 'habits', 'guide', 'share']) {
+    assert.equal(liteNavTarget(name), 'partner', name);
+  }
+});
+
+test('source guard: the partner view never imports ui.js and never writes', () => {
+  const imports = [...partnerView.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
+  assert.ok(imports.length > 0);
+  assert.ok(!imports.some((path) => /(^|\/)ui\.js$/.test(path)), imports.join(', '));
+  assert.ok(!imports.some((path) => /(taskService|rewardService|collectionService|expeditionService|achievementService|db)\.js$/.test(path)), imports.join(', '));
+  const code = partnerView.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/\b(?:dbPut|dbMutateRecords|claim\w*\(|craftItem\(|localStorage|indexedDB)/i.test(code), 'no writes or claims');
+  const actions = [...new Set([...partnerView.matchAll(/data-action="([^"]*)"/g)].map((match) => match[1]))].sort();
+  assert.deepEqual(actions, ['companion-view-detail', 'empty-go-collection']);
+  assert.match(functionSource(partnerView, 'readFacts'), /catch \{ return undefined; \}/, 'each fact is read on its own');
+});
+
+test('source guard: lite-only markup is hidden unless the lite home is on (production and ios never set it)', () => {
+  assert.equal(isLiteHomeAvailable('production'), false);
+  assert.equal(isLiteHomeAvailable('ios'), false);
+  assert.match(readRoot('src/lite-home.css'), /body:not\(\[data-lite-home="on"\]\) \.lite-only \{ display: none !important; \}/);
+  const tag = (pattern) => {
+    const match = indexHtml.match(pattern);
+    assert.ok(match, `${pattern} exists`);
+    return match[0];
+  };
+  assert.match(tag(/<button class="nav-item[^"]*" data-view="partner"[^>]*>/), /\blite-only\b/);
+  assert.match(tag(/<button class="more-menu-item[^"]*" data-action="open-mailbox"[^>]*>/), /\blite-only\b/);
+  assert.match(tag(/<button class="more-menu-item[^"]*" data-action="daily-open-race"[^>]*>/), /\blite-only\b/);
+  assert.match(tag(/<button[^>]*data-goto="partner"[^>]*>/), /\blite-only\b/);
+  assert.match(tag(/<nav id="lite-peek-bar"[^>]*>/), /\bhidden\b/);
+  assert.match(indexHtml, /<main id="view-partner" class="view lp"/);
+  for (const row of ['gacha', 'collection', 'expedition', 'workshop', 'achievements', 'more']) assert.ok(indexHtml.includes(`data-lh-go="${row}"`), row);
+  const start = indexHtml.indexOf('<main id="view-tasks"');
+  assert.ok(indexHtml.slice(start, indexHtml.indexOf('</main>', start)).includes('id="lite-peek-bar"'), 'the 「每日」 back bar lives in the tasks view');
+});
+
+test('source guard: switchView keeps every view reachable and wires the lite navigation', () => {
+  const body = functionSource(uiSource, 'switchView');
+  assertInOrder(body, ["if (viewName === 'partner' && !isLiteHomeActive()) viewName = 'tasks';", 'clearDailyPeek();',
+    'syncPartnerBack(getCurrentViewName(), viewName);', "classList.add('active')", 'markNavFor(viewName);', "if (viewName === 'partner')", 'renderLitePartner();']);
+  assert.ok(!/isLiteHomeActive\(\)\)\s*return/.test(body), 'no view is refused because of the lite home');
+  assert.match(functionSource(uiSource, 'markNavFor'), /liteNavItem\(viewName\) \|\|/);
+  assert.match(functionSource(uiSource, 'renderView'), /case 'partner':\s*renderLitePartner\(\);/);
+  assert.equal((uiSource.match(/openDailyRace\(/g) || []).length, 1, 'the casino opener is shared, not copied');
+  assert.ok(uiSource.includes('trackUpdateActivity(openStarCasino)'), '更多 reuses the casino opener');
+  assert.ok(uiSource.includes('trackUpdateActivity(openGlobalMailbox)'), '更多 reuses the mailbox opener');
+  assert.match(functionSource(partnerView, 'syncPartnerBack'), /fromView === 'partner' && isLiteHomeActive\(\) \? 'partner' : 'more'/);
+  assert.match(functionSource(partnerView, 'openDailyPeek'), /switchView\('tasks'\);[\s\S]*litePeek = 'daily'[\s\S]*openDailyBlessingHub\(\)/);
+  assert.match(functionSource(uiSource, 'showToast'), /!isDailyPeekOpen\(\)/, 'the hidden lite status line never swallows toasts on the 「每日」 screen');
 });
