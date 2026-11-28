@@ -82,6 +82,8 @@ try {
     await habitService.createHabit({ name: '每天喝水', frequency: 'daily' });
     await collectionService.addPetToCollection('pet_n01');
     await collectionService.setCompanion('pet_n01');
+    // One of every rarity plus a second N, so the collection grid has a shape to look at.
+    for (const id of ['pet_n02', 'pet_r01', 'pet_sr01', 'pet_ssr01', 'pet_ur01']) await collectionService.addPetToCollection(id);
   });
   // The lite home re-applies itself on this event once the guided record has loaded; it must fire on launch.
   await page.addInitScript(() => document.addEventListener('questnote:guided-state-change', () => {
@@ -480,6 +482,226 @@ try {
   await page.waitForFunction(() => document.body.dataset.readingMode === 'normal' && !document.getElementById('reading-mode-toggle').disabled);
   await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
   step('senior mode restores the old navigation and hides the partner page');
+
+  /* ---------- V3.20.0 collection page (docs/lite-collection-spec.md) ---------- */
+  const cells = (kind = '') => page.locator(`#lite-collection .lc-cell${kind}`);
+  const countText = async () => (await page.locator('#lite-collection .lc-count').textContent()).match(/已遇見 (\d+) \/ (\d+)/).slice(1).map(Number);
+  const visibleIds = (ids) => page.evaluate((list) => list.filter((id) => document.getElementById(id)?.getClientRects().length > 0), ids);
+  // Text colour against the first opaque background above it, or the page colour; returns the lowest ratio.
+  const lowestContrast = (selectors) => page.evaluate((list) => {
+    const parse = (color) => color.match(/[\d.]+/g).map(Number);
+    const channel = (value) => { const v = value / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    const lum = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--lh-bg)';
+    document.body.append(probe);
+    const pageColor = parse(getComputedStyle(probe).color).slice(0, 3);
+    probe.remove();
+    const found = [];
+    for (const selector of list) {
+      for (const el of [...document.querySelectorAll(selector)].filter((node) => node.getClientRects().length).slice(0, 4)) {
+        let background = pageColor;
+        for (let node = el; node; node = node.parentElement) {
+          const value = parse(getComputedStyle(node).backgroundColor);
+          if (value.length === 3 || value[3] >= 0.99) { background = value.slice(0, 3); break; }
+        }
+        found.push({ selector, ratio: ratio(parse(getComputedStyle(el).color).slice(0, 3), background) });
+      }
+    }
+    return found;
+  }, selectors);
+  const MILESTONE_TEXT = ['.collection-milestone__title', '.collection-milestone__description', '.collection-milestone__progress',
+    '.collection-milestone-filter', '.collection-milestone__status', '.collection-milestone__claim', '.reward-claim-all'];
+
+  // 19. Partner -> 圖鑑: only met pets, old filters and cards hidden, no overflow, dark / light / 320.
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await navTo('partner');
+  await page.locator('#view-partner [data-lh-go="collection"]').click();
+  await page.locator('#view-collection.active').waitFor();
+  await cells().first().waitFor();
+  const [met, total] = await countText();
+  assert.ok(met >= 6 && total > met, `met ${met} of ${total}`);
+  assert.equal(await cells(':not(.is-unmet)').count(), met, 'one cell per met pet');
+  assert.equal(await cells('.is-unmet').count(), 0, 'unmet pets stay folded away');
+  assert.equal(await page.locator('#lite-collection .lc-title').textContent(), '圖鑑');
+  assert.equal(await page.locator('#lite-collection [data-lc-action="back"]').getAttribute('aria-label'), '返回夥伴');
+  const allRows = await page.evaluate(() => [...document.querySelectorAll('#lite-collection .lc-row')].map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+  assert.ok(allRows.some((text) => /^里程碑 \d+ \/ \d+/.test(text)), `milestone row: ${allRows}`);
+  assert.ok(allRows.some((text) => text.startsWith(`還有 ${total - met} 位沒遇見`)), `unmet row: ${allRows}`);
+  assert.deepEqual(await visibleIds(['collection-progress-summary', 'collection-companion', 'collection-series-filters', 'collection-filters', 'collection-grid', 'collection-milestones-panel']), [], 'old pieces are hidden');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#view-collection > :not(#lite-collection)')]
+    .filter((el) => el.getClientRects().length > 0).map((el) => el.id || el.className)), [], 'no other child of the view is visible, even ones a theme inserts');
+  const firstArt = await page.locator('#lite-collection .lc-cell .lc-art').first().boundingBox();
+  assert.ok(firstArt.width >= 80 && Math.abs(firstArt.width - firstArt.height) < 2, `square art ${firstArt.width}x${firstArt.height}`);
+  assert.ok((await page.locator('#lite-collection .lc-cell').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))).every((h) => h >= 44));
+  const companionCell = page.locator('#lite-collection .lc-cell', { has: page.locator('.lc-mark') });
+  assert.equal(await companionCell.count(), 1, 'exactly one companion mark');
+  assert.equal(await companionCell.locator('.lc-mark').textContent(), '陪伴中');
+  assert.ok(await overflow() <= 0, 'collection 390: no horizontal overflow');
+  await toastsGone();
+  await shot('collection-dark.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await toastsGone();
+  await shot('collection-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'collection 320: no horizontal overflow');
+  const columns = await page.locator('#lite-collection .lc-grid').first().evaluate((grid) => getComputedStyle(grid).gridTemplateColumns.split(' ').length);
+  assert.equal(columns, 3, '320 wide is still three columns');
+  await toastsGone();
+  await shot('collection-320.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  step('collection: only met pets in a grid, old pieces hidden, companion mark, no overflow at 390 and 320, dark and light');
+
+  // 20. Search: fewer cells, the input keeps focus; an unknown name shows the empty line.
+  const search = page.locator('#lite-collection-search');
+  await search.click();
+  await search.pressSequentially('灰影');
+  assert.equal(await cells().count(), 1, 'name search narrows the grid');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'lite-collection-search', 'the input keeps focus while typing');
+  await search.fill('ur');
+  assert.equal(await cells(':not(.is-unmet)').count(), 1, 'rarity search, any case');
+  await search.fill('不存在的名字');
+  assert.equal(await cells().count(), 0);
+  assert.equal(await page.locator('#lite-collection .lc-empty-text').first().textContent(), '找不到符合的夥伴');
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'lite-collection-search');
+  await search.fill('');
+  assert.equal(await cells(':not(.is-unmet)').count(), met, 'clearing restores every met pet');
+  step('search: name and rarity narrow the grid, the input keeps focus, empty state, clearing restores');
+
+  // 21. A cell opens the existing detail window; closing returns to the collection.
+  await cells(':not(.is-unmet)').first().click();
+  await page.locator('#modal-overlay.open .pet-detail').waitFor();
+  await page.locator('#modal-close').click();
+  await page.waitForFunction(() => !document.querySelector('#modal-overlay.open'));
+  assert.equal(await page.locator('#lite-collection').isVisible(), true, 'back on the lite collection');
+  step('a cell opens the existing detail window');
+
+  // 22. 「還有 N 位沒遇見」 unfolds N more cells and folds again.
+  const unmetRow = page.locator('#lite-collection [data-lc-action="unmet"]');
+  assert.equal(await unmetRow.getAttribute('aria-expanded'), 'false');
+  await unmetRow.click();
+  assert.equal(await unmetRow.getAttribute('aria-expanded'), 'true');
+  await cells('.is-unmet').first().waitFor();
+  assert.equal(await cells('.is-unmet').count(), total - met, 'N more cells');
+  assert.equal(await page.locator('#lite-collection .lc-cell.is-unmet .lc-name-text').first().textContent(), '???', 'names stay hidden like the old collection');
+  assert.ok(await overflow() <= 0, 'unmet: no horizontal overflow');
+  await unmetRow.scrollIntoViewIfNeeded();
+  await shot('collection-unmet.png');
+  await cells('.is-unmet').first().click();
+  await page.locator('#modal-overlay.open .pet-detail').waitFor();
+  await page.locator('#modal-close').click();
+  await page.waitForFunction(() => !document.querySelector('#modal-overlay.open'));
+  await unmetRow.click();
+  assert.equal(await cells('.is-unmet').count(), 0, 'folded again');
+  assert.equal(await unmetRow.getAttribute('aria-expanded'), 'false');
+  step('unmet row: N more cells, names hidden, detail opens, folds again');
+
+  // 23. Milestones: one row, the old panel appears on tap, readable in dark and light, folds again.
+  const milestoneRow = page.locator('#lite-collection [data-lc-action="milestones"]');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  assert.equal(await milestoneRow.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#collection-milestones-panel').isVisible(), false, 'folded: the panel is hidden');
+  await milestoneRow.click();
+  assert.equal(await milestoneRow.getAttribute('aria-expanded'), 'true');
+  await page.locator('#collection-milestones-panel .collection-milestones-content').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#collection-milestones-panel .collection-milestones-toggle').isVisible(), false, 'its own header is replaced by our row');
+  const panelBox = await page.locator('#collection-milestones-panel').boundingBox();
+  const rowBox = await milestoneRow.boundingBox();
+  const searchBox = await search.boundingBox();
+  assert.ok(panelBox.y >= rowBox.y + rowBox.height - 1 && panelBox.y + panelBox.height <= searchBox.y + 1, 'the panel sits between the row and the search box');
+  const darkContrast = await lowestContrast(MILESTONE_TEXT);
+  assert.ok(darkContrast.length >= 3, `milestone text found: ${darkContrast.length}`);
+  for (const { selector, ratio } of darkContrast) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'milestones: no horizontal overflow');
+  await toastsGone();
+  await shot('collection-milestones.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await settle(); // colours transition when the theme changes
+  for (const { selector, ratio } of await lowestContrast(MILESTONE_TEXT)) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await toastsGone();
+  await shot('collection-milestones-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await milestoneRow.click();
+  assert.equal(await page.locator('#collection-milestones-panel').isVisible(), false, 'folded again');
+  step('milestones: one row, the old panel between row and search, readable in dark and light, folds again');
+
+  // 24. Back goes to 夥伴; with the switch off the old collection returns and the lite one is gone.
+  await page.locator('#lite-collection [data-lc-action="back"]').click();
+  await page.locator('#view-partner.active').waitFor();
+  assert.equal(await activeNav(), 'partner');
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === undefined);
+  await view('collection');
+  await page.locator('#view-collection.active').waitFor();
+  assert.equal(await page.locator('#lite-collection').isVisible(), false, 'switch off: the lite collection is gone');
+  await page.locator('#view-collection .identity-surface').waitFor({ state: 'visible' });
+  await page.locator('#view-collection .identity-surface .collection-card').first().waitFor({ state: 'visible' });
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  await view('collection');
+  await page.locator('#lite-collection .lc-cell').first().waitFor();
+  assert.equal(await page.locator('#lite-collection').isVisible(), true, 'switch on again: shown without another refresh');
+  step('back to 夥伴; switch off restores the old collection, on again restores the lite one');
+
+  // 25. The switch flips while the collection page stays open (the same attribute senior mode and the guided tour set).
+  const flipSwitch = (on) => page.evaluate(() => document.getElementById('lite-home-toggle').click())
+    .then(() => page.waitForFunction((want) => (document.body.dataset.liteHome === 'on') === want, on));
+  const oldSurface = async () => {
+    await page.locator('#view-collection .identity-surface').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#lite-collection').isVisible(), false, 'lite collection hidden while off');
+  };
+  const litePage = async () => {
+    await page.locator('#lite-collection .lc-cell').first().waitFor({ state: 'visible' });
+    assert.equal(await cells().count(), met, 'met cells only');
+    assert.equal(await page.locator('#view-collection .identity-surface').isVisible(), false, 'old surface hidden while on');
+  };
+  await flipSwitch(false);
+  await oldSurface();
+  assert.ok(await page.locator('#encounter-collection-milestones .collection-milestones-toggle').count() > 0, 'encounter milestones have content');
+  await flipSwitch(true);
+  await litePage();
+  step('switch flips on the open collection page: both directions redraw');
+
+  // 26. Milestones open here, collapsed on the encounter page, then back: our row and the old panel agree.
+  await milestoneRow.click();
+  await page.locator('#collection-milestones-panel .collection-milestones-content').waitFor({ state: 'visible' });
+  await flipSwitch(false);
+  await oldSurface();
+  const encounterToggle = page.locator('#encounter-collection-milestones .collection-milestones-toggle');
+  await encounterToggle.waitFor({ state: 'visible' });
+  if (await encounterToggle.getAttribute('aria-expanded') === 'true') await encounterToggle.click();
+  await page.waitForFunction(() => document.querySelector('#encounter-collection-milestones .collection-milestones-toggle')?.getAttribute('aria-expanded') === 'false');
+  await flipSwitch(true);
+  await litePage();
+  assert.equal(await milestoneRow.getAttribute('aria-expanded'), 'false', 'our row starts folded after a flip');
+  await milestoneRow.click();
+  await page.locator('#collection-milestones-panel .collection-milestones-content').waitFor({ state: 'visible' });
+  await milestoneRow.click();
+  step('milestone state does not drift across a switch flip');
+
+  // 27. Unmet cells name themselves 「???」 first; searching updates the polite live line.
+  await search.fill('不存在的名字');
+  await page.waitForFunction(() => document.querySelector('#lite-collection [data-lc="live"]')?.textContent === '找不到符合的夥伴');
+  await search.fill('ur');
+  await page.waitForFunction(() => /^找到 \d+ 位$/.test(document.querySelector('#lite-collection [data-lc="live"]')?.textContent || ''));
+  assert.equal(await page.locator('#lite-collection [data-lc="live"]').getAttribute('aria-live'), 'polite');
+  assert.equal(await page.locator('#lite-collection [role="status"]').count(), 0, 'one live region only');
+  await search.fill('');
+  await page.locator('#lite-collection [data-lc-action="unmet"]').click();
+  await cells('.is-unmet').first().waitFor();
+  assert.ok((await cells('.is-unmet').first().getAttribute('aria-label')).startsWith('???'), 'unmet label starts with the visible text');
+  assert.ok((await cells('.is-unmet').first().getAttribute('data-lc-focus')).startsWith('pet-'));
+  await page.locator('#lite-collection [data-lc-action="unmet"]').click();
+  step('unmet label starts with ???, search updates the live line');
 
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);

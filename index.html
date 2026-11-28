@@ -339,6 +339,15 @@
 
     <!-- 圖鑑頁 -->
     <main id="view-collection" class="view">
+      <section id="lite-collection" class="lc" aria-label="圖鑑" hidden>
+        <div class="lc-head" data-lc="head"></div>
+        <div class="lc-body">
+          <input id="lite-collection-search" class="lc-search" type="search" placeholder="找名字，或打 N / R / SR / SSR / UR" aria-label="搜尋夥伴" autocomplete="off" enterkeyhint="search">
+          <p class="lh-sr" data-lc="live" aria-live="polite"></p>
+          <div data-lc="met"></div>
+          <div data-lc="unmet"></div>
+        </div>
+      </section>
       <header class="page-header">
         <div class="page-header__inner">
           <h1 class="page-title">圖鑑</h1>

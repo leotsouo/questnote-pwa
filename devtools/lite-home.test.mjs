@@ -7,6 +7,7 @@ import {
   parseQuickAdd, buildLiteTodayList, splitContent, joinContent, completionStatusText, habitStatusText,
   formatLiteDate, formatShortDate, pickCompanionLine, CALM_LINE, UNDO_COMPLETE_TEXT, UNDO_HABIT_TEXT,
   expeditionPhase, liteNavTarget, partnerNotice, partnerRowWords,
+  matchesCollectionQuery, groupCollection, collectionMilestoneLine, petSeriesKey,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -343,6 +344,7 @@ test('source guard: every lite-home.css selector is scoped to the switched-on bo
     '#lite-home-toggle:disabled + .settings-toggle__switch',
     '.settings-lite-home .settings-toggle:has(#lite-home-toggle:disabled)',
     'body:not([data-lite-home="on"]) .lite-only',
+    'body:not([data-lite-home="on"]) #lite-collection',
   ]);
   const selectors = cssSelectors(css);
   assert.ok(selectors.length > 80, `parsed ${selectors.length} selectors`);
@@ -483,4 +485,96 @@ test('source guard: switchView keeps every view reachable and wires the lite nav
   assert.match(functionSource(partnerView, 'syncPartnerBack'), /fromView === 'partner' && isLiteHomeActive\(\) \? 'partner' : 'more'/);
   assert.match(functionSource(partnerView, 'openDailyPeek'), /switchView\('tasks'\);[\s\S]*litePeek = 'daily'[\s\S]*openDailyBlessingHub\(\)/);
   assert.match(functionSource(uiSource, 'showToast'), /!isDailyPeekOpen\(\)/, 'the hidden lite status line never swallows toasts on the 「每日」 screen');
+});
+
+/* ---------- V3.20.0 collection page (spec: docs/lite-collection-spec.md) ---------- */
+
+const collectionView = readRoot('src/ui/liteCollectionView.js');
+const pets = [
+  { id: 'a', name: '灰影幼狼', displayName: '灰影幼狼', rarity: 'N', owned: true, seriesId: 'wild' },
+  { id: 'b', name: '月光狐', displayName: '小月', nickname: '小月', rarity: 'SSR', owned: true, seriesId: 'moon' },
+  { id: 'c', name: '雲中鯨', displayName: '雲中鯨', rarity: 'SR', owned: false, seriesId: 'moon' },
+  { id: 'd', name: '石像', rarity: 'UR', owned: false },
+];
+const seriesNames = { wild: '荒野', moon: '月之庭' };
+const ids = (list) => list.map((pet) => pet.id);
+
+test('collection search: empty, rarity (whole string, any case), name and series; unmet names stay hidden', () => {
+  const find = (query) => ids(pets.filter((pet) => matchesCollectionQuery(pet, query, seriesNames[petSeriesKey(pet)] || '')));
+  assert.equal(find('').length, 4);
+  assert.equal(find('   ').length, 4);
+  assert.deepEqual(find('ssr'), ['b']);
+  assert.deepEqual(find('R'), [], 'R is a rarity, not a substring of SR or SSR');
+  assert.deepEqual(find('sR'), ['c']);
+  assert.deepEqual(find('灰影'), ['a']);
+  assert.deepEqual(find('月光'), ['b'], 'the original name matches');
+  assert.deepEqual(find('小月'), ['b'], 'the nickname matches');
+  assert.deepEqual(find('月之庭'), ['b', 'c'], 'series name matches met and unmet');
+  assert.deepEqual(find('雲中'), [], 'an unmet pet is not found by its name');
+  assert.deepEqual(find('不存在'), []);
+  assert.equal(petSeriesKey({}), 'legacy');
+  assert.equal(petSeriesKey({ seriesId: ' x ' }), 'x');
+});
+
+test('collection groups: met and unmet keep order; the unmet count ignores the query', () => {
+  const all = groupCollection(pets, '', seriesNames);
+  assert.deepEqual([ids(all.met), ids(all.unmet), all.metTotal, all.unmetTotal, all.total], [['a', 'b'], ['c', 'd'], 2, 2, 4]);
+  const some = groupCollection(pets, 'UR', seriesNames);
+  assert.deepEqual([ids(some.met), ids(some.unmet), some.unmetTotal], [[], ['d'], 2]);
+  assert.deepEqual(groupCollection(undefined), { met: [], unmet: [], metTotal: 0, unmetTotal: 0, total: 0 });
+});
+
+test('collection milestone line: none without data, quiet without claimable, a word with it', () => {
+  for (const bad of [undefined, null, {}, { total: 0, metCount: 0 }, { total: 18 }, { total: 18, metCount: 'x' }]) assert.equal(collectionMilestoneLine(bad), null);
+  assert.deepEqual(collectionMilestoneLine({ total: 18, metCount: 1, claimableCount: 0 }), { text: '里程碑 1 / 18', word: '', claimable: false });
+  assert.deepEqual(collectionMilestoneLine({ total: 18, metCount: 1 }), { text: '里程碑 1 / 18', word: '', claimable: false });
+  assert.deepEqual(collectionMilestoneLine({ total: 18, metCount: 3, claimableCount: 2 }), { text: '里程碑 3 / 18', word: '有可以領取的', claimable: true });
+});
+
+test('source guard: the collection view never imports ui.js, never writes, never stores', () => {
+  const imports = [...collectionView.matchAll(/from '([^']+)'/g)].map((match) => match[1]);
+  assert.ok(imports.length > 0);
+  assert.ok(!imports.some((path) => /(^|\/)ui\.js$/.test(path)), imports.join(', '));
+  assert.ok(!imports.some((path) => /(taskService|rewardService|collectionService|collectionMilestoneService|db|preferencesService)\.js$/.test(path)), imports.join(', '));
+  const code = collectionView.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\b(?:dbPut|dbMutateRecords|claim\w*\(|setCompanion|localStorage|sessionStorage|indexedDB|STORES\.)/i.test(code), 'no writes, claims or storage');
+  assert.deepEqual([...new Set([...collectionView.matchAll(/data-action="([^"]*)"/g)].map((match) => match[1]))], ['empty-go-gacha'], 'only the existing 去召喚 entry');
+  // Every dynamic value that lands in markup goes through escapeHtml.
+  assert.match(functionSource(collectionView, 'cellHtml'), /data-lc-pet="\$\{escapeHtml\(pet\.id\)\}" data-lc-focus="pet-\$\{escapeHtml\(pet\.id\)\}" aria-label="\$\{escapeHtml\(label\)\}"/);
+  assert.match(functionSource(collectionView, 'cellHtml'), /<span class="lc-name-text">\$\{escapeHtml\(name\)\}<\/span>/);
+  assert.match(functionSource(collectionView, 'headHtml'), /\$\{escapeHtml\(line\.text\)\}/);
+});
+
+test('source guard: the collection container is static and hidden; old children are only hidden by CSS', () => {
+  const start = indexHtml.indexOf('<main id="view-collection"');
+  const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+  assert.match(main, /<main id="view-collection" class="view">\s*<section id="lite-collection"[^>]*\bhidden\b/, 'first child, hidden');
+  for (const id of ['collection-progress-summary', 'collection-milestones-panel', 'collection-companion', 'collection-series-filters', 'collection-filters', 'collection-grid']) {
+    assert.ok(main.includes(`id="${id}"`), `${id} is still in the page`);
+  }
+  assert.match(main, /<input id="lite-collection-search"/, 'the search box is static, so typing never replaces it');
+  assert.ok(!/data-action=/.test(main.slice(0, main.indexOf('</section>'))), 'no data-action in the static container');
+  const css = readRoot('src/lite-home.css');
+  assert.ok(css.includes('body[data-lite-home="on"] #view-collection > :not(#lite-collection):not(#collection-milestones-panel) { display: none !important; }'));
+  assert.ok(css.includes('body:not([data-lite-home="on"]) #lite-collection { display: none !important; }'));
+  assert.match(functionSource(readRoot('src/ui/collectionView.js'), 'renderCollectionView'), /renderLiteCollection\?\.\(\);\s*collectionRenderGate\.clear\(\);\s*\}$/, 'called last, before the gate clears');
+  assert.match(functionSource(uiSource, 'switchView'), /liteCollectionModeChanged\(\);\s*if \(!collectionRenderGate\.flush\(renderCollectionView\) && liteChanged\) renderCollectionView\(\);/);
+  const renderBody = functionSource(readRoot('src/ui/collectionView.js'), 'renderCollectionView');
+  assert.match(renderBody, /!liteOn && renderLocalIdentityView\(/, 'the lite page replaces the encounter surface, only while it is on');
+  assert.match(renderBody, /!liteOn && renderEncounterView\(/);
+});
+
+test('collection view tolerates the lite hooks not being injected', () => {
+  const source = readRoot('src/ui/collectionView.js');
+  assert.ok(source.includes("typeof isLiteHomeActive === 'function' && isLiteHomeActive()"));
+  assert.ok(functionSource(source, 'renderCollectionView').includes('renderLiteCollection?.()'));
+  assert.match(functionSource(source, 'renderCollectionMilestones'), /!liteHomeOn\(\)/);
+  assert.match(functionSource(source, 'renderCollectionView'), /const liteOn = liteHomeOn\(\)/);
+  assert.ok(!/[^.]\bisLiteHomeActive\(\)/.test(source.replace("typeof isLiteHomeActive === 'function' && isLiteHomeActive()", '')), 'no bare call left');
+});
+
+test('version and precache include the collection view', () => {
+  assert.equal(APP_VERSION, '3.20.0');
+  assert.ok(readRoot('service-worker.js').includes("'src/ui/liteCollectionView.js',"));
+  assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteCollectionView.js',"));
 });
