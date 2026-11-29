@@ -500,7 +500,8 @@ body[data-lite-home="on"] #lite-home .lh-status-extra:empty { position: absolute
 body[data-lite-home="on"] #lite-home .lh-status-extra.is-error { color: var(--lh-ink); font-weight: 600; }
 body[data-lite-home="on"] #lite-home .lh-sr,
 body[data-lite-home="on"] #lite-collection .lh-sr,
-body[data-lite-home="on"] #lite-gacha .lh-sr {
+body[data-lite-home="on"] #lite-gacha .lh-sr,
+body[data-lite-home="on"] #lite-expedition .lh-sr {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1065,6 +1066,124 @@ body[data-lite-home="on"] #app #view-gacha #gacha-panel .gacha-awakening-panel__
 body[data-lite-home="on"] #app #view-gacha #gacha-panel :is(.gacha-awakening-panel__desc, .gacha-awakening-panel__counts, .gacha-awakening-panel__note) { color: var(--lh-mute); }
 /* A pool whose awakening is still locked keeps only the title, bar and progress: the rest names the partners it has not revealed. */
 body[data-lite-home="on"] #app #view-gacha > #lite-gacha[data-awakening-locked="true"] ~ #gacha-panel :is(#gacha-awakening-desc, #gacha-awakening-counts, #gacha-awakening-preview, #gacha-awakening-rate-note) { display: none !important; }
+
+/* ---------- Expedition page (spec: docs/lite-rest-spec.md A) ---------- */
+/* Off: the static container stays out of the way. On: it shows alone; 「更多探險」 shows the old camp, exploration and archive below it. */
+body:not([data-lite-home="on"]) #lite-expedition { display: none !important; }
+body[data-lite-home="on"] #app #view-expedition > :not(#lite-expedition) { display: none !important; }
+body[data-lite-home="on"] #app #view-expedition > #lite-expedition:not([hidden]) { display: block !important; }
+body[data-lite-home="on"] #app #view-expedition > #lite-expedition.is-more-open:not([hidden]) ~ :is(#expedition-camp, #exploration-panel, #expedition-archive) { display: block !important; }
+body[data-lite-home="on"] #app #view-expedition.active {
+  --lh-pad: 20px;
+  --lh-font: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  position: relative;
+  min-width: 0;
+  padding: 0 var(--lh-pad) calc(var(--nav-height) + var(--safe-bottom) + 24px);
+  animation: none;
+  color: var(--lh-ink);
+  font-family: var(--lh-font);
+  line-height: 1.5;
+  text-align: left;
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+body[data-lite-home="on"]:is([data-theme="sweet"], [data-theme="twilight"]) #app #view-expedition.active { color-scheme: light; }
+body[data-lite-home="on"] #view-expedition::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--lh-bg);
+}
+body[data-lite-home="on"] #lite-expedition [hidden] { display: none !important; }
+body[data-lite-home="on"] #lite-expedition button { font: inherit; color: inherit; letter-spacing: normal; cursor: pointer; }
+body[data-lite-home="on"] #lite-expedition button:disabled { cursor: default; }
+body[data-lite-home="on"] #lite-expedition :focus-visible { outline: 2px solid var(--lh-accent); outline-offset: 2px; border-radius: 8px; }
+body[data-lite-home="on"] #lite-expedition .le-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  margin: 4px 0 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font-size: 1rem;
+  font-weight: 600;
+}
+body[data-lite-home="on"] #lite-expedition .le-title { margin: 4px 0 0; color: var(--lh-ink); font-size: 1.875rem; font-weight: 700; line-height: 1.2; }
+body[data-lite-home="on"] #lite-expedition .le-energy { margin: 8px 0 0; color: var(--lh-ink); font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+body[data-lite-home="on"] #lite-expedition .le-team {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 4px 0 0;
+  color: var(--lh-mute);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+body[data-lite-home="on"] #lite-expedition .le-team-text { flex: 1; min-width: 0; color: var(--lh-ink); }
+body[data-lite-home="on"] #lite-expedition .le-claim {
+  flex: none;
+  min-width: 88px;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lh-accent);
+  color: var(--lh-accent-ink);
+  font-weight: 700;
+}
+body[data-lite-home="on"] #lite-expedition .le-claim:disabled { background: var(--lh-surface); color: var(--lh-mute); }
+body[data-lite-home="on"] #lite-expedition .le-areas { margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--lh-line); }
+body[data-lite-home="on"] #lite-expedition .le-area,
+body[data-lite-home="on"] #lite-expedition .le-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--lh-line);
+  background: none;
+  text-align: left;
+}
+body[data-lite-home="on"] #lite-expedition .le-thumb {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--lh-surface);
+  object-fit: cover;
+}
+body[data-lite-home="on"] #lite-expedition .le-area-text { display: grid; flex: 1; min-width: 0; }
+body[data-lite-home="on"] #lite-expedition .le-area-name { color: var(--lh-ink); font-size: 1.0625rem; overflow-wrap: anywhere; }
+body[data-lite-home="on"] #lite-expedition .le-area-meta { color: var(--lh-mute); font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+body[data-lite-home="on"] #lite-expedition .le-area-word { flex: none; color: var(--lh-mute); font-size: 0.9375rem; }
+body[data-lite-home="on"] #lite-expedition .le-area-word.is-ready { color: var(--lh-accent); font-weight: 700; }
+body[data-lite-home="on"] #lite-expedition .le-row { margin-top: 16px; padding: 0; border-top: 1px solid var(--lh-line); }
+body[data-lite-home="on"] #lite-expedition .le-row-name { flex: 1; min-width: 0; font-size: 1.0625rem; }
+body[data-lite-home="on"] #lite-expedition .le-chevron { flex: none; color: var(--lh-mute); }
+/* The old sections, opened through 「更多探險」: flat on the page's own paper, no card shadows or art backgrounds. */
+body[data-lite-home="on"] #app #view-expedition > :is(#expedition-camp, #exploration-panel, #expedition-archive) { margin: 12px 0 0; padding: 0; background: none; border: 0; box-shadow: none; }
+body[data-lite-home="on"] #app #view-expedition :is(.camp-card, .exploration-panel__wrap, .journey-archive, .exploration-area-card, .exploration-milestone-card) {
+  border: 1px solid var(--lh-line);
+  border-radius: 12px;
+  background: var(--lh-surface);
+  box-shadow: none;
+  color: var(--lh-ink);
+}
+body[data-lite-home="on"] #app #view-expedition :is(.camp-card, .exploration-panel__wrap, .journey-archive, .exploration-area-card, .exploration-milestone-card)::before,
+body[data-lite-home="on"] #app #view-expedition :is(.camp-card, .exploration-panel__wrap, .journey-archive, .exploration-area-card, .exploration-milestone-card)::after { display: none !important; }
+body[data-lite-home="on"] #app #view-expedition :is(#expedition-camp, #exploration-panel, #expedition-archive) :is(h3, strong, summary, p, span, button):not(.btn--primary):not(.exploration-claim-button):not(.reward-claim-all__count) { color: inherit; text-shadow: none; }
+body[data-lite-home="on"] #app #view-expedition :is(#expedition-camp, #exploration-panel, #expedition-archive) :is(small, .exploration-panel__hint, .exploration-next-milestone, .exploration-area-card__runs, .exploration-milestone-card__desc, .journey-archive__summary span) { color: var(--lh-mute); }
+body[data-lite-home="on"] #app #view-expedition :is(#expedition-camp, #exploration-panel, #expedition-archive) :is(summary, .exploration-panel__toggle, .exploration-collapse-toggle, .journey-list button) { min-height: 44px; }
+body[data-lite-home="on"] #app #view-expedition :is(#expedition-camp, #exploration-panel, #expedition-archive) :is(.btn--primary, .exploration-claim-button:not(:disabled)) { background: var(--lh-accent); border-color: var(--lh-accent); color: var(--lh-accent-ink); box-shadow: none; }
+body[data-lite-home="on"] #app #view-expedition :is(#expedition-camp, #exploration-panel, #expedition-archive) :is(.btn--primary, .exploration-claim-button):disabled { background: var(--lh-bg); border-color: var(--lh-line); color: var(--lh-mute); }
 
 /* ---------- Reduced motion: everything happens at once ---------- */
 @media (prefers-reduced-motion: reduce) {

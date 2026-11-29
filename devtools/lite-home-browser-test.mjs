@@ -1025,6 +1025,179 @@ try {
   await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
   step('switch off restores the old summon page');
 
+  /* ---------- V3.22.0 expedition page (docs/lite-rest-spec.md A) ---------- */
+  const liteExp = page.locator('#lite-expedition');
+  const teamLine = page.locator('#lite-expedition .le-team');
+  const claimButton = page.locator('#lite-expedition [data-le-action="claim"]');
+  const expFacts = () => page.evaluate(async () => {
+    const [reward, expedition] = await Promise.all(['rewardService', 'expeditionService'].map((name) => import(`/src/${name}.js`)));
+    const wallet = await reward.getWallet();
+    return { energy: wallet.adventureEnergy, stardust: wallet.stardust, active: await expedition.getActiveExpedition(), journeys: (await expedition.getRecentExpeditions()).length };
+  });
+  const reloadLite = async () => {
+    await page.reload();
+    await page.locator('#app-loader').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  };
+  const openExpedition = async () => {
+    await navTo('partner');
+    // The row, not the 「探險隊回來了 · 去看看」 notice, which goes to the same page once a team is back.
+    await page.locator('#view-partner .lp-row[data-lh-go="expedition"]').click();
+    await page.locator('#view-expedition.active').waitFor();
+    await liteExp.waitFor({ state: 'visible' });
+  };
+  const visibleExpOld = () => page.evaluate(() => [...document.querySelectorAll('#view-expedition > :not(#lite-expedition)')]
+    .filter((el) => el.getClientRects().length > 0).map((el) => el.id || el.className));
+
+  // 36. Partner -> 探險: energy, area rows with thumbnails, 更多探險; the old page is hidden; dark / light / 320.
+  await setTheme('default');
+  await page.evaluate(async () => {
+    if (!window.__questNoteOnboardingTest) throw Error('No database guard: refusing to seed');
+    await (await import('/src/rewardService.js')).addAdventureEnergy(5);
+  });
+  await reloadLite();
+  await openExpedition();
+  const expBefore = await expFacts();
+  assert.ok(expBefore.energy >= 5 && !expBefore.active, `seeded energy, no team out: ${JSON.stringify({ energy: expBefore.energy, active: Boolean(expBefore.active) })}`);
+  assert.equal(await page.locator('#lite-expedition .le-title').textContent(), '探險');
+  assert.equal(await page.locator('#lite-expedition [data-le-action="back"]').getAttribute('aria-label'), '返回夥伴');
+  assert.equal(await page.locator('#lite-expedition [data-le="energy"]').textContent(), `冒險能量 ${expBefore.energy}`);
+  assert.equal(await teamLine.count(), 0, 'no team line while nobody is out');
+  const areaCount = await page.evaluate(async () => (await (await fetch('/data/expeditions.json')).json()).areas?.length ?? 0);
+  assert.ok(areaCount >= 2, `areas in the catalog: ${areaCount}`);
+  assert.equal(await page.locator('#lite-expedition [data-le-area]').count(), areaCount, 'one row per area');
+  const mist = page.locator('#lite-expedition [data-le-area="mist_forest"]');
+  assert.equal(await mist.locator('.le-area-word').textContent(), '可派遣');
+  assert.match(await mist.locator('.le-area-meta').textContent(), /^\d+ (分鐘|小時.*) · 能量 \d+( · 首次)?$/);
+  await page.waitForFunction(() => {
+    const img = document.querySelector('#lite-expedition [data-le-area="mist_forest"] .le-thumb');
+    return img?.complete && img.naturalWidth > 0;
+  });
+  const thumb = await mist.locator('.le-thumb').boundingBox();
+  assert.ok(Math.abs(thumb.width - 56) < 1 && Math.abs(thumb.height - 56) < 1, `56px thumbnail: ${thumb.width}x${thumb.height}`);
+  assert.equal(await mist.locator('.le-thumb').getAttribute('loading'), 'lazy');
+  assert.deepEqual(await visibleExpOld(), [], 'no other child of the view is visible');
+  assert.equal(await page.locator('#lite-expedition [data-le-action="more"]').getAttribute('aria-expanded'), 'false');
+  const expTargets = await page.locator('#lite-expedition button').evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().height));
+  assert.ok(expTargets.every((height) => height >= 44), `tap targets at least 44px: ${expTargets}`);
+  const expText = ['#lite-expedition .le-area-name', '#lite-expedition .le-area-meta', '#lite-expedition .le-area-word', '#lite-expedition .le-energy'];
+  for (const { selector, ratio } of await lowestContrast(expText)) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'expedition 390: no horizontal overflow');
+  await toastsGone();
+  await shot('expedition-dark.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await settle();
+  for (const { selector, ratio } of await lowestContrast(expText)) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await toastsGone();
+  await shot('expedition-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'expedition 320: no horizontal overflow');
+  await toastsGone();
+  await shot('expedition-320.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  step('expedition: energy, area rows with 56px thumbnails, old page hidden, 44px targets, readable, no overflow at 390 and 320');
+
+  // 37. A row opens the old dispatch window; one real dispatch spends energy and the team line appears.
+  await mist.click();
+  const dispatch = page.locator('#expedition-dispatch-modal');
+  await dispatch.waitFor({ state: 'visible' });
+  await page.locator('#expedition-dispatch-modal [data-action="dispatch-select-pet"]:not([disabled])').first().click();
+  await page.locator('#expedition-dispatch-modal [data-action="dispatch-confirm"]:not([disabled])').click();
+  await dispatch.waitFor({ state: 'detached' });
+  await teamLine.waitFor({ state: 'visible' });
+  const away = await expFacts();
+  assert.ok(away.active, 'a team is out');
+  assert.ok(away.energy < expBefore.energy, `energy spent: ${expBefore.energy} -> ${away.energy}`);
+  await page.waitForFunction((energy) => document.querySelector('#lite-expedition [data-le="energy"]')?.textContent === `冒險能量 ${energy}`, away.energy);
+  assert.match(await teamLine.textContent(), /^迷霧森林 · 還要 \d+ 分鐘$/);
+  assert.equal(await claimButton.count(), 0, 'no 領取 while the team is away');
+  assert.equal(await mist.locator('.le-area-word').textContent(), '探險中');
+  assert.equal(await page.locator('#lite-expedition [data-le-area]:not([data-le-area="mist_forest"]) .le-area-word').first().textContent().then((text) => ['隊伍在外', '未解鎖'].includes(text)), true);
+  step('row opens the old dispatch window; one dispatch spends energy; the team line shows the time left');
+
+  // 38. Time moves past the return: 「領取」 is the accent and runs the old claim once (a double tap claims once).
+  await page.evaluate(async () => {
+    if (!window.__questNoteOnboardingTest) throw Error('No database guard: refusing to seed');
+    await (await import('/src/expeditionService.js')).forceCompleteActiveExpedition();
+  });
+  await reloadLite();
+  await openExpedition();
+  await claimButton.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#lite-expedition .le-team-text').textContent(), '迷霧森林回來了');
+  assert.equal(await claimButton.isEnabled(), true);
+  const claimColors = await claimButton.evaluate((el) => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--lh-accent)';
+    document.body.append(probe);
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return { background: getComputedStyle(el).backgroundColor, accent };
+  });
+  assert.equal(claimColors.background, claimColors.accent, '領取 is the accent');
+  const beforeClaim = await expFacts();
+  await page.evaluate(() => {
+    const button = document.querySelector('#lite-expedition [data-le-action="claim"]');
+    button.click();
+    button.click();
+  });
+  await page.locator('#expedition-reward-close').waitFor({ state: 'visible' });
+  await page.locator('#expedition-reward-close').click();
+  await teamLine.waitFor({ state: 'detached' });
+  await quiet();
+  const afterClaim = await expFacts();
+  assert.equal(afterClaim.active, null, 'the team is home');
+  assert.ok(afterClaim.stardust > beforeClaim.stardust, `reward paid: ${beforeClaim.stardust} -> ${afterClaim.stardust}`);
+  assert.equal(afterClaim.journeys - beforeClaim.journeys, 1, 'claimed once');
+  assert.equal(await page.locator('#lite-expedition [data-le="live"]').textContent(), '已領取探險收穫');
+  assert.equal(await mist.locator('.le-area-word').textContent().then((text) => ['可派遣', '能量不足'].includes(text)), true);
+  step('returned team: 領取 is the accent, runs the old claim and report once, reward paid');
+
+  // 39. 「更多探險」 opens the old camp, exploration and archive in place, readable; folds again.
+  const more = page.locator('#lite-expedition [data-le-action="more"]');
+  await more.click();
+  assert.equal(await more.getAttribute('aria-expanded'), 'true');
+  await page.locator('#expedition-camp .camp-card').waitFor({ state: 'visible' });
+  await page.locator('#exploration-panel .exploration-panel__wrap').waitFor({ state: 'visible' });
+  await page.locator('#expedition-archive .journey-archive').waitFor({ state: 'visible' });
+  const moreText = ['#expedition-camp .camp-card__summary strong', '#expedition-camp .camp-card__summary small', '#exploration-panel .exploration-panel__toggle-title', '#expedition-archive .journey-archive__summary strong'];
+  const moreContrast = await lowestContrast(moreText);
+  assert.ok(moreContrast.length >= 3, `more text found: ${moreContrast.length}`);
+  for (const { selector, ratio } of moreContrast) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'more: no horizontal overflow');
+  await more.evaluate((row) => row.scrollIntoView({ block: 'start' }));
+  await toastsGone();
+  await shot('expedition-more.png');
+  await more.click();
+  assert.equal(await page.locator('#expedition-camp').isVisible(), false, 'folded again');
+  step('更多探險: the old camp, exploration and archive, readable; folds again');
+
+  // 40. The switch flips while the expedition page stays open; both directions redraw.
+  await more.click();
+  await flipSwitch(false);
+  await page.locator('#expedition-areas').waitFor({ state: 'visible' });
+  assert.equal(await liteExp.isVisible(), false, 'off: the lite expedition page is gone');
+  await flipSwitch(true);
+  await liteExp.waitFor({ state: 'visible' });
+  assert.deepEqual(await visibleExpOld(), [], 'on: the old page is hidden and 更多探險 starts folded');
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  step('switch flips on the open expedition page: both directions redraw');
+
+  // 41. Switch off: the old expedition page is back.
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === undefined);
+  await view('expedition');
+  await page.locator('#expedition-energy').waitFor({ state: 'visible' });
+  await page.locator('#expedition-areas [data-action="open-dispatch"]').first().waitFor({ state: 'visible' });
+  assert.equal(await liteExp.isVisible(), false);
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  step('switch off restores the old expedition page');
+
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);

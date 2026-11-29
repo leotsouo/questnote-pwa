@@ -241,3 +241,28 @@ export function summonPoolRows(pools, selectedId, featuredId = null) {
   return (Array.isArray(pools) ? pools : []).filter((pool) => pool?.active === true && typeof pool.id === 'string')
     .map((pool) => ({ id: pool.id, name: String(pool.name || pool.id), word: pool.id === featuredId ? '最新登場' : '持續開放', current: pool.id === selectedId }));
 }
+
+/* ---------- Expedition page (spec: docs/lite-rest-spec.md A) ---------- */
+
+/** 「還要 12 分鐘」; a part minute counts as a whole one, so it never reads zero before the team is back. */
+export function expeditionRemainingText(ms) {
+  const minutes = Math.max(1, Math.ceil((Number.isFinite(ms) ? ms : 0) / 60000));
+  if (minutes < 60) return `還要 ${minutes} 分鐘`;
+  const rest = minutes % 60;
+  return `還要 ${Math.floor(minutes / 60)} 小時${rest ? ` ${rest} 分` : ''}`;
+}
+
+/** The line under the energy: away shows the time left, back offers 領取. */
+export function expeditionTeamLine({ areaName = '', remainingMs = 0, complete = false } = {}) {
+  const name = String(areaName || '隊伍');
+  return complete ? { text: `${name}回來了`, claim: true } : { text: `${name} · ${expeditionRemainingText(remainingMs)}`, claim: false };
+}
+
+/** The area row's word, in the old card's order: locked, then a team away, then short of energy. `ready` gets the accent. */
+export function expeditionAreaWord({ locked = false, hasActive = false, activeHere = false, lowEnergy = false } = {}) {
+  if (locked) return { word: '未解鎖', ready: false };
+  if (activeHere) return { word: '探險中', ready: false };
+  if (hasActive) return { word: '隊伍在外', ready: false };
+  if (lowEnergy) return { word: '能量不足', ready: false };
+  return { word: '可派遣', ready: true };
+}

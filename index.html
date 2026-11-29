@@ -393,6 +393,15 @@
 
     <!-- 探險頁 -->
     <main id="view-expedition" class="view">
+      <section id="lite-expedition" class="le" aria-label="探險" hidden>
+        <button type="button" class="le-back" data-le-action="back" aria-label="返回夥伴"><span aria-hidden="true">‹</span> 夥伴</button>
+        <h1 class="le-title">探險</h1>
+        <p class="le-energy" data-le="energy"></p>
+        <div data-le="team"></div>
+        <ul class="le-areas" data-le="areas" aria-label="探險地區"></ul>
+        <button type="button" class="le-row" data-le="more" data-le-action="more" data-le-focus="more" aria-expanded="false" aria-controls="expedition-camp exploration-panel expedition-archive"><span class="le-row-name">更多探險</span><span class="le-chevron" aria-hidden="true">⌄</span></button>
+        <p class="lh-sr" data-le="live" aria-live="polite"></p>
+      </section>
       <header class="page-header">
         <div class="page-header__inner">
           <h1 class="page-title">探險</h1>

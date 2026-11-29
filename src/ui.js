@@ -208,6 +208,7 @@ import {
 import { connectTaskFormView, openTaskForm } from './ui/taskFormView.js';
 import { connectQuickVoiceView, openQuickVoice } from './ui/quickVoiceView.js';
 import { connectLiteCollectionView, liteCollectionModeChanged, renderLiteCollection } from './ui/liteCollectionView.js';
+import { connectLiteExpeditionView, renderLiteExpedition } from './ui/liteExpeditionView.js';
 import { connectLiteGachaView, renderLiteGacha } from './ui/liteGachaView.js';
 import { connectLiteHomeView, applyLiteHomeToDocument, isLiteHomeActive, liteNotify, renderLiteHomeSetting } from './ui/liteHomeView.js';
 import {
@@ -474,7 +475,8 @@ function connectViewModules() {
   connectLiteCollectionView({ petDisplayName, petImageHtml, renderCollectionView, state, switchView });
   connectWorkshopView({ notifyBondUnlocks, onRefresh, petDisplayName, petImageHtml, showToast, state, switchView, trackQuest });
   connectHabitsView({ closeModal, formatCategoryLabel, onRefresh, openModal, showToast, state });
-  connectExpeditionView({ claimAllButtonHtml, closeModal, formatDateTime, notifyBondUnlocks, onRefresh, openModal, petDisplayName, petImageHtml, petOriginalName, renderNavBadges, showToast, state, trackQuest });
+  connectExpeditionView({ claimAllButtonHtml, closeModal, formatDateTime, notifyBondUnlocks, onRefresh, openModal, petDisplayName, petImageHtml, petOriginalName, renderLiteExpedition, renderNavBadges, showToast, state, trackQuest });
+  connectLiteExpeditionView({ state, switchView });
   connectSettingsView({ applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderLiteHomeSetting, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog });
   connectAchievementsView({ claimAllButtonHtml, closeModal, getCurrentViewName, isModalOpen, onAchievementCheck, onRefresh, openModal, renderNavBadges, showToast, state });
   connectMailboxView({ claimAllButtonHtml, renderSharedUI, showToast, state, switchView });

@@ -9,6 +9,7 @@ import {
   expeditionPhase, liteNavTarget, partnerNotice, partnerRowWords,
   matchesCollectionQuery, groupCollection, collectionMilestoneLine, petSeriesKey,
   summonPityLine, summonButtons, summonPoolRows,
+  expeditionRemainingText, expeditionTeamLine, expeditionAreaWord,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -347,6 +348,7 @@ test('source guard: every lite-home.css selector is scoped to the switched-on bo
     'body:not([data-lite-home="on"]) .lite-only',
     'body:not([data-lite-home="on"]) #lite-collection',
     'body:not([data-lite-home="on"]) #lite-gacha',
+    'body:not([data-lite-home="on"]) #lite-expedition',
   ]);
   const selectors = cssSelectors(css);
   assert.ok(selectors.length > 80, `parsed ${selectors.length} selectors`);
@@ -722,10 +724,103 @@ test('source guard: gachaView only adds the lite hooks; off, every old path retu
   assert.match(uiSource, /connectGachaView\(\{[^}]*\bisLiteHomeActive\b[^}]*\brenderLiteGacha\b[^}]*\}\);/);
 });
 
-test('version and precache include the summon view', () => {
-  assert.equal(APP_VERSION, '3.21.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3210-lite-summon');
+test('precache includes the summon view', () => {
   assert.ok(readRoot('service-worker.js').includes("'src/ui/liteGachaView.js',"));
-  assert.ok(readRoot('service-worker.js').includes('V3.21.0'));
   assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteGachaView.js',"));
+});
+
+/* ---------- V3.22.0 expedition page (spec: docs/lite-rest-spec.md A) ---------- */
+
+const expeditionLite = readRoot('src/ui/liteExpeditionView.js');
+const expeditionViewSource = readRoot('src/ui/expeditionView.js');
+
+test('expedition remaining text: whole minutes, never zero, hours past sixty', () => {
+  assert.equal(expeditionRemainingText(12 * 60000), '還要 12 分鐘');
+  assert.equal(expeditionRemainingText(11 * 60000 + 1), '還要 12 分鐘', 'a part minute counts');
+  assert.equal(expeditionRemainingText(1000), '還要 1 分鐘');
+  for (const none of [0, -5000, NaN, undefined]) assert.equal(expeditionRemainingText(none), '還要 1 分鐘');
+  assert.equal(expeditionRemainingText(60 * 60000), '還要 1 小時');
+  assert.equal(expeditionRemainingText(125 * 60000), '還要 2 小時 5 分');
+});
+
+test('expedition team line: away shows the time, back offers 領取', () => {
+  assert.deepEqual(expeditionTeamLine({ areaName: '迷霧森林', remainingMs: 3 * 60000, complete: false }), { text: '迷霧森林 · 還要 3 分鐘', claim: false });
+  assert.deepEqual(expeditionTeamLine({ areaName: '迷霧森林', complete: true }), { text: '迷霧森林回來了', claim: true });
+  assert.deepEqual(expeditionTeamLine({ complete: true }), { text: '隊伍回來了', claim: true }, 'an unknown area still reads');
+});
+
+test('expedition area word: the old card order, accent only when dispatch is possible', () => {
+  assert.deepEqual(expeditionAreaWord({}), { word: '可派遣', ready: true });
+  assert.deepEqual(expeditionAreaWord({ locked: true, hasActive: true, activeHere: true, lowEnergy: true }), { word: '未解鎖', ready: false });
+  assert.deepEqual(expeditionAreaWord({ hasActive: true, activeHere: true, lowEnergy: true }), { word: '探險中', ready: false });
+  assert.deepEqual(expeditionAreaWord({ hasActive: true, lowEnergy: true }), { word: '隊伍在外', ready: false });
+  assert.deepEqual(expeditionAreaWord({ lowEnergy: true }), { word: '能量不足', ready: false });
+  assert.deepEqual(expeditionAreaWord(), { word: '可派遣', ready: true });
+});
+
+test('source guard: the expedition view never imports ui.js, never writes, and acts only through the old entries', () => {
+  const imports = [...expeditionLite.matchAll(/import \{([^}]*)\} from '([^']+)'/g)].map((match) => ({ names: match[1].split(',').map((name) => name.trim()), from: match[2] }));
+  assert.ok(imports.length > 0);
+  assert.ok(!imports.some(({ from }) => /(^|\/)ui\.js$/.test(from)), 'no ui.js');
+  assert.ok(!imports.some(({ from }) => /(campService|explorationService|rewardService|collectionService|db|preferencesService)\.js$/.test(from)),
+    imports.map(({ from }) => from).join(', '));
+  const service = imports.find(({ from }) => from === '../expeditionService.js');
+  assert.deepEqual(service.names.sort(), ['checkAreaUnlock', 'getRemainingMs', 'isExpeditionTimeComplete'], 'reads only');
+  const code = expeditionLite.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\b(?:dbPut|dbMutateRecords|startExpedition|claimExpeditionRewards|upgradeCamp|claimExplorationMilestone|localStorage|sessionStorage|indexedDB|STORES\.)/i.test(code), 'no writes or storage');
+  assert.ok(!/\sdata-action=/.test(expeditionLite), 'no shared data-action attribute: the old view handler never sees our controls');
+  assert.match(functionSource(expeditionLite, 'onClick'), /if \(areaId\) \{ openExpeditionDispatchModal\(areaId\); return; \}/, 'a row opens the old dispatch window');
+  const claim = functionSource(expeditionLite, 'claim');
+  assertInOrder(claim, ['if (leUi.claiming || !old) return;', 'leUi.claiming = true;', 'button.disabled = true;',
+    'await trackUpdateActivity(handleExpeditionClick)({ target: old });', '} finally {', 'leUi.claiming = false;']);
+  assert.ok(expeditionLite.includes(`document.querySelector('#expedition-active [data-action="claim-expedition"]')`), 'the old claim button is the target');
+  assert.match(functionSource(expeditionLite, 'renderLiteExpedition'), /try \{ renderParts\(\); \} catch \(err\) \{ console\.warn\(/, 'a broken render never throws into the old one');
+});
+
+test('source guard: every value in the expedition markup is escaped', () => {
+  const area = functionSource(expeditionLite, 'areaHtml');
+  for (const needle of ['data-le-area="${escapeHtml(area.id)}"', 'data-le-focus="area-${escapeHtml(area.id)}"', 'src="${escapeHtml(expeditionAreaImageUrl(area.id))}"',
+    '${escapeHtml(area.name)}', '${escapeHtml(meta)}', '${escapeHtml(word)}', 'loading="lazy"']) assert.ok(area.includes(needle), needle);
+  const team = functionSource(expeditionLite, 'teamHtml');
+  assert.equal((team.match(/\$\{escapeHtml\(line\.text\)\}/g) || []).length, 2);
+  assert.ok(!/\$\{(?:area|line|meta|word)[\w.]*\}/.test(area + team), 'no bare data value in the markup');
+});
+
+test('source guard: the expedition container is static and hidden; old children are only hidden by CSS', () => {
+  const start = indexHtml.indexOf('<main id="view-expedition"');
+  const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+  assert.match(main, /<main id="view-expedition" class="view">\s*<section id="lite-expedition"[^>]*\bhidden\b/, 'first child, hidden');
+  const lite = main.slice(0, main.indexOf('</section>'));
+  assert.ok(!/data-action=/.test(lite), 'no data-action in the static container');
+  assert.match(lite, /aria-label="返回夥伴"/);
+  assert.match(lite, /data-le-action="more"[^>]*aria-expanded="false"/);
+  assert.match(lite, /<p class="lh-sr" data-le="live" aria-live="polite">/);
+  for (const id of ['expedition-energy', 'expedition-active', 'expedition-areas', 'expedition-camp', 'exploration-panel', 'expedition-archive', 'expedition-pets']) {
+    assert.ok(main.includes(`id="${id}"`), `${id} is still in the page`);
+  }
+  const css = readRoot('src/lite-home.css');
+  assert.ok(css.includes('body:not([data-lite-home="on"]) #lite-expedition { display: none !important; }'));
+  assert.ok(css.includes('body[data-lite-home="on"] #app #view-expedition > :not(#lite-expedition) { display: none !important; }'));
+  assert.ok(css.includes('body[data-lite-home="on"] #app #view-expedition > #lite-expedition.is-more-open:not([hidden]) ~ :is(#expedition-camp, #exploration-panel, #expedition-archive) { display: block !important; }'));
+});
+
+test('source guard: expeditionView only adds the redraw hook; the old timer and handlers stay as they were', () => {
+  assert.ok(!/isLiteHomeActive/.test(expeditionViewSource), 'no lite branch in the old view');
+  assert.ok(!/[^?]\brenderLiteExpedition\(\)/.test(expeditionViewSource.replace(/renderLiteExpedition\?\.\(\)/g, '')), 'every call tolerates a missing hook');
+  assert.match(functionSource(expeditionViewSource, 'renderExpeditionView'), /if \(petsEl\) petsEl\.innerHTML = '';\s*renderLiteExpedition\?\.\(\);\s*\}$/, 'redrawn last');
+  const timer = functionSource(expeditionViewSource, 'startExpeditionTimer');
+  assertInOrder(timer, ['setInterval(', 'renderExpeditionView();', "getElementById('expedition-countdown')", 'formatRemainingTime(getRemainingMs(active))', 'renderLiteExpedition?.();']);
+  for (const name of ['handleExpeditionClick', 'openExpeditionDispatchModal', 'confirmExpeditionDispatch', 'renderExpeditionDispatchModal']) {
+    assert.ok(!/renderLiteExpedition|liteHome/i.test(functionSource(expeditionViewSource, name)), `${name} is untouched`);
+  }
+  assert.match(uiSource, /connectExpeditionView\(\{[^}]*\brenderLiteExpedition\b[^}]*\}\);/);
+  assert.match(uiSource, /connectLiteExpeditionView\(\{ state, switchView \}\);/);
+});
+
+test('version and precache include the expedition view', () => {
+  assert.equal(APP_VERSION, '3.22.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3220-lite-expedition');
+  assert.ok(readRoot('service-worker.js').includes("'src/ui/liteExpeditionView.js',"));
+  assert.ok(readRoot('service-worker.js').includes('V3.22.0'));
+  assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteExpeditionView.js',"));
 });
