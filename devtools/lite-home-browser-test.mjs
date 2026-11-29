@@ -1323,6 +1323,187 @@ try {
   assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
   step('switch flips on the open settings page: both directions redraw');
 
+  /* ---------- V3.24.0 工坊 and 成就 (docs/lite-rest-spec.md C) ---------- */
+  const liteWs = page.locator('#lite-workshop');
+  const liteAch = page.locator('#lite-achievements');
+  // Children of the view other than the old header and our container that still take space.
+  const visibleOld = (viewName, keep) => page.evaluate(([name, id]) => [...document.querySelectorAll(`#view-${name} > :not(.page-header, #${id})`)]
+    .filter((el) => el.getClientRects().length > 0).map((el) => el.id || el.className), [viewName, keep]);
+  const wsFacts = () => page.evaluate(async () => {
+    const [reward, workshop] = await Promise.all(['rewardService', 'workshopService'].map((name) => import(`/src/${name}.js`)));
+    const wallet = await reward.getWallet();
+    return { leaf: wallet.materials?.forest_leaf || 0, food: (await workshop.getInventory()).items?.item_small_spirit_food || 0 };
+  });
+  const accentOf = (locator) => locator.evaluate((el) => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--lh-accent)';
+    document.body.append(probe);
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return getComputedStyle(el).backgroundColor === accent;
+  });
+  const lightTheme = async () => {
+    await setTheme('sweet');
+    await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+    await settle();
+  };
+  const darkTheme = async () => {
+    await setTheme('default');
+    await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  };
+
+  // 46. Partner -> 工坊: 製作 / 送禮, recipe rows with craftable ones first, the old page hidden; dark / light.
+  await darkTheme();
+  await page.evaluate(async () => {
+    if (!window.__questNoteOnboardingTest) throw Error('No database guard: refusing to seed');
+    await (await import('/src/rewardService.js')).addMaterial('forest_leaf', 6);
+  });
+  await reloadLite();
+  await navTo('partner');
+  await page.locator('#view-partner [data-lh-go="workshop"]').click();
+  await page.locator('#view-workshop.active').waitFor();
+  await liteWs.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#view-workshop .page-back-btn').getAttribute('aria-label'), '返回夥伴');
+  assert.equal(await page.locator('#view-workshop .page-subtitle').isVisible(), false, 'no subtitle');
+  assert.deepEqual(await visibleOld('workshop', 'lite-workshop'), [], 'only the header and the lite page');
+  assert.equal(await liteWs.locator('[data-lw-tab="craft"]').getAttribute('aria-pressed'), 'true', 'the old 材料 tab gives way to 製作');
+  const craftStates = await liteWs.locator('.lw-craft').evaluateAll((els) => els.map((el) => !el.disabled));
+  assert.ok(craftStates.length >= 2 && craftStates[0], `rows: ${craftStates}`);
+  assert.deepEqual(craftStates, [...craftStates].sort((a, b) => Number(b) - Number(a)), 'craftable rows first');
+  const foodCraft = liteWs.locator('[data-lw-craft="item_small_spirit_food"]');
+  const foodMeta = liteWs.locator('.lw-row', { has: page.locator('[data-lw-craft="item_small_spirit_food"]') }).locator('.lw-meta');
+  assert.match(await foodMeta.textContent(), /^材料：.+ \d+\/2$/);
+  assert.equal(await foodCraft.isEnabled(), true);
+  assert.equal(await accentOf(foodCraft), true, '製作 is the accent');
+  const wsTargets = await page.locator('#view-workshop button').evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().height));
+  assert.ok(wsTargets.every((height) => height >= 44), `tap targets at least 44px: ${wsTargets}`);
+  const wsText = ['#lite-workshop .lw-name', '#lite-workshop .lw-meta', '#lite-workshop .lw-tab', '#view-workshop .page-title'];
+  for (const { selector, ratio } of await lowestContrast(wsText)) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'workshop 390: no horizontal overflow');
+  await toastsGone();
+  await shot('workshop-dark.png');
+  await lightTheme();
+  for (const { selector, ratio } of await lowestContrast(wsText)) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await toastsGone();
+  await shot('workshop-light.png');
+  await darkTheme();
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'workshop 320: no horizontal overflow');
+  await page.setViewportSize({ width: 390, height: 844 });
+  step('workshop: 製作 tab, craftable rows first with materials, old page hidden, 44px targets, readable, no overflow');
+
+  // 47. 製作 runs the old craft once (a double tap crafts once): the material goes down, the item up.
+  const wsBefore = await wsFacts();
+  await page.evaluate(() => {
+    const button = document.querySelector('#lite-workshop [data-lw-craft="item_small_spirit_food"]');
+    button.click();
+    button.click();
+  });
+  await page.waitForFunction(() => document.querySelector('#lite-workshop [data-lw="live"]')?.textContent.startsWith('已製作'));
+  await quiet();
+  const wsAfter = await wsFacts();
+  assert.equal(wsBefore.leaf - wsAfter.leaf, 2, `materials spent once: ${wsBefore.leaf} -> ${wsAfter.leaf}`);
+  assert.equal(wsAfter.food - wsBefore.food, 1, 'crafted once');
+  assert.ok((await foodMeta.textContent()).endsWith(` ${wsAfter.leaf}/2`), 'the row shows the new count');
+  step('製作: the old craft runs once, materials go down, the row updates');
+
+  // 48. 送禮 shows the old gift UI in place, flat; 製作 comes back.
+  await liteWs.locator('[data-lw-tab="gift"]').click();
+  await page.locator('#workshop-content .workshop-gift-layout').waitFor({ state: 'visible' });
+  assert.equal(await liteWs.locator('[data-lw-tab="gift"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await liteWs.locator('[data-lw="list"]').isVisible(), false);
+  assert.deepEqual(await visibleOld('workshop', 'lite-workshop'), ['workshop-content'], 'only the old gift content joins');
+  assert.equal(await page.locator('#workshop-content .workshop-gift-section').first().evaluate((el) => getComputedStyle(el).boxShadow), 'none', 'no card shadow');
+  assert.ok(await page.locator('#workshop-content .workshop-gift-item').first().isVisible(), 'the crafted gift is offered');
+  assert.ok(await overflow() <= 0, '送禮: no horizontal overflow');
+  await liteWs.locator('[data-lw-tab="craft"]').click();
+  await liteWs.locator('[data-lw="list"]').waitFor({ state: 'visible' });
+  assert.deepEqual(await visibleOld('workshop', 'lite-workshop'), []);
+  await page.locator('#view-workshop .page-back-btn').click();
+  await page.locator('#view-partner.active').waitFor();
+  step('送禮: the old gift UI in place without card shadows; back goes to 夥伴');
+
+  // 49. Partner -> 成就: 全部 / 可領取 / 已完成, the claimable row first with 領取; dark / light.
+  await page.locator('#view-partner [data-lh-go="achievements"]').click();
+  await page.locator('#view-achievements.active').waitFor();
+  await liteAch.waitFor({ state: 'visible' });
+  const craftClaim = liteAch.locator('[data-la-claim="ach_first_craft"]');
+  await craftClaim.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#view-achievements .page-back-btn').getAttribute('aria-label'), '返回夥伴');
+  assert.deepEqual(await visibleOld('achievements', 'lite-achievements'), [], 'only the header and the lite page');
+  assert.deepEqual(await liteAch.locator('[data-la-filter]').evaluateAll((els) => els.map((el) => `${el.textContent}:${el.getAttribute('aria-pressed')}`)),
+    ['全部:true', '可領取:false', '已完成:false']);
+  const claimOrder = await liteAch.locator('.la-row').evaluateAll((els) => els.map((el) => el.classList.contains('is-claimable')));
+  assert.ok(claimOrder.length > 2, `rows: ${claimOrder.length}`);
+  assert.deepEqual(claimOrder, [...claimOrder].sort((a, b) => Number(b) - Number(a)), 'claimable rows first');
+  assert.match(await liteAch.locator('.la-row:not(.is-claimable) .la-meta').first().textContent(), /^(\d+ \/ \d+|已完成)$/);
+  assert.equal(await accentOf(craftClaim), true, '領取 is the accent');
+  const claimableCount = claimOrder.filter(Boolean).length;
+  const claimAll = liteAch.locator('[data-claim-all="achievements"]');
+  assert.ok(await claimAll.isVisible(), 'the existing 一鍵領取 shows in lite');
+  assert.equal((await claimAll.locator('.reward-claim-all__count').textContent()).trim(), String(claimableCount), '一鍵領取 count matches the claimable rows');
+  assert.ok(await liteAch.locator('[data-la-action="titles"]').isVisible(), '稱號管理 stays as the last row');
+  const achTargets = await page.locator('#view-achievements button').evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().height));
+  assert.ok(achTargets.every((height) => height >= 44), `tap targets at least 44px: ${achTargets}`);
+  const achText = ['#lite-achievements .la-name', '#lite-achievements .la-meta', '#lite-achievements .la-filter', '#lite-achievements .la-titles'];
+  for (const { selector, ratio } of await lowestContrast(achText)) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'achievements 390: no horizontal overflow');
+  await toastsGone();
+  await shot('achievements-dark.png');
+  await lightTheme();
+  for (const { selector, ratio } of await lowestContrast(achText)) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await toastsGone();
+  await shot('achievements-light.png');
+  await darkTheme();
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'achievements 320: no horizontal overflow');
+  await page.setViewportSize({ width: 390, height: 844 });
+  step('achievements: toggle, claimable first with 領取, old page hidden, 44px targets, readable, no overflow');
+
+  // 50. 領取 runs the old claim once (a double tap claims once); the reward lands and the row leaves the claimable group.
+  const craftReward = await page.evaluate(async () => (await (await fetch('/data/achievements.json')).json()).find((a) => a.id === 'ach_first_craft').reward.stardust);
+  const stardustBefore = await wallet();
+  await page.evaluate(() => {
+    const button = document.querySelector('#lite-achievements [data-la-claim="ach_first_craft"]');
+    button.click();
+    button.click();
+  });
+  await page.waitForFunction(() => document.querySelector('#lite-achievements [data-la="live"]')?.textContent === '已領取：初次製作');
+  await quiet();
+  assert.equal(await wallet() - stardustBefore, craftReward, 'paid once');
+  assert.equal(await craftClaim.count(), 0, 'no 領取 left on that row');
+  const craftRow = liteAch.locator('.la-row', { has: page.locator('.la-name', { hasText: /^初次製作$/ }) });
+  assert.equal(await craftRow.locator('.la-meta').textContent(), '已完成');
+  assert.equal(await craftRow.evaluate((el) => el.classList.contains('is-claimable')), false, 'left the claimable group');
+  await liteAch.locator('[data-la-filter="claimable"]').click();
+  assert.equal(await liteAch.locator('[data-la-filter="claimable"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await craftRow.count(), 0, '可領取 no longer lists it');
+  await liteAch.locator('[data-la-filter="done"]').click();
+  assert.equal(await craftRow.count(), 1, '已完成 lists it');
+  assert.ok(await liteAch.locator('.la-meta').evaluateAll((els) => els.every((el) => el.textContent === '已完成')), '已完成 lists finished ones only');
+  step('領取: the old claim runs once, the reward lands, the row moves to 已完成; the toggle is the old filter');
+
+  // 51. The switch flips on the open achievements page; an old category filter gives way to 全部 when it comes back.
+  await flipSwitch(false);
+  await page.locator('#achievement-filters').waitFor({ state: 'visible' });
+  assert.equal(await liteAch.isVisible(), false, 'off: the lite page is gone');
+  assert.equal(await page.locator('#view-achievements .page-subtitle').isVisible(), true, 'off: the subtitle is back');
+  await page.locator('#achievement-filters [data-ach-filter="task"]').click();
+  await flipSwitch(true);
+  await liteAch.waitFor({ state: 'visible' });
+  assert.deepEqual(await visibleOld('achievements', 'lite-achievements'), []);
+  assert.equal(await liteAch.locator('[data-la-filter="all"]').getAttribute('aria-pressed'), 'true', 'a category filter reads as 全部');
+  await view('workshop');
+  await liteWs.waitFor({ state: 'visible' });
+  await flipSwitch(false);
+  await page.locator('#workshop-tabs').waitFor({ state: 'visible' });
+  assert.equal(await liteWs.isVisible(), false, 'off: the lite workshop is gone');
+  assert.ok(await page.locator('#workshop-summary').isVisible(), 'off: the old summary is back');
+  await flipSwitch(true);
+  await liteWs.waitFor({ state: 'visible' });
+  assert.deepEqual(await visibleOld('workshop', 'lite-workshop'), []);
+  step('switch flips on the open workshop and achievements pages: both directions redraw');
+
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);

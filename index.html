@@ -740,6 +740,17 @@
           <p class="page-subtitle">冒險紀錄、獎勵與稱號</p>
         </div>
       </header>
+      <section id="lite-achievements" class="la" aria-label="成就清單" hidden>
+        <div class="la-filters" role="group" aria-label="篩選成就">
+          <button type="button" class="la-filter" data-la-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="la-filter" data-la-filter="claimable" aria-pressed="false">可領取</button>
+          <button type="button" class="la-filter" data-la-filter="done" aria-pressed="false">已完成</button>
+        </div>
+        <div class="la-claim-all" data-la="claimAll"></div>
+        <ul class="la-list" data-la="list" aria-label="成就"></ul>
+        <button type="button" class="la-titles" data-la="titles" data-la-action="titles">稱號管理</button>
+        <p class="lh-sr" data-la="live" aria-live="polite"></p>
+      </section>
 
       <section id="achievement-summary" class="achievement-summary card"></section>
       <section id="achievement-title-bar" class="achievement-title-bar card"></section>
@@ -772,6 +783,14 @@
           <p class="page-subtitle">使用探險取得的材料製作禮物，提升寵物親密度。</p>
         </div>
       </header>
+      <section id="lite-workshop" class="lw" aria-label="工坊" hidden>
+        <div class="lw-tabs" role="group" aria-label="工坊分頁">
+          <button type="button" class="lw-tab" data-lw-tab="craft" aria-pressed="true">製作</button>
+          <button type="button" class="lw-tab" data-lw-tab="gift" aria-pressed="false">送禮</button>
+        </div>
+        <ul class="lw-list" data-lw="list" aria-label="配方"></ul>
+        <p class="lh-sr" data-lw="live" aria-live="polite"></p>
+      </section>
 
       <section id="workshop-summary" class="workshop-summary card"></section>
 

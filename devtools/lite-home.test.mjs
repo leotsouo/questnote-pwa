@@ -10,6 +10,7 @@ import {
   matchesCollectionQuery, groupCollection, collectionMilestoneLine, petSeriesKey,
   summonPityLine, summonButtons, summonPoolRows,
   expeditionRemainingText, expeditionTeamLine, expeditionAreaWord,
+  LITE_ACHIEVEMENT_FILTERS, achievementRows, workshopCraftRows, workshopMaterialsText,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -349,6 +350,8 @@ test('source guard: every lite-home.css selector is scoped to the switched-on bo
     'body:not([data-lite-home="on"]) #lite-collection',
     'body:not([data-lite-home="on"]) #lite-gacha',
     'body:not([data-lite-home="on"]) #lite-expedition',
+    'body:not([data-lite-home="on"]) #lite-workshop',
+    'body:not([data-lite-home="on"]) #lite-achievements',
   ]);
   const selectors = cssSelectors(css);
   assert.ok(selectors.length > 80, `parsed ${selectors.length} selectors`);
@@ -868,10 +871,128 @@ test('source guard: 設定 first layer and 「進階」 are CSS over the old sec
   assertInOrder(settingsView, ['const localDevOn = isAuthorLocalDevMode();', 'devSection.hidden = false;', 'devSection.remove();']);
 });
 
-test('version and precache include the more view', () => {
-  assert.equal(APP_VERSION, '3.23.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3230-lite-more');
+test('precache includes the more view', () => {
   assert.ok(readRoot('service-worker.js').includes("'src/ui/liteMoreView.js',"));
-  assert.ok(readRoot('service-worker.js').includes('V3.23.0'));
   assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteMoreView.js',"));
+});
+
+/* ---------- V3.24.0 工坊 and 成就 (spec: docs/lite-rest-spec.md C) ---------- */
+
+const workshopLite = readRoot('src/ui/liteWorkshopView.js');
+const achievementsLite = readRoot('src/ui/liteAchievementsView.js');
+const workshopViewSource = readRoot('src/ui/workshopView.js');
+const achievementsViewSource = readRoot('src/ui/achievementsView.js');
+const material = (name, have, need) => ({ name, have, need, enough: have >= need });
+const achievementItem = (id, status, progress, target) => ({ achievement: { id, name: `名${id}` }, status, progress, target });
+
+test('workshop materials text: the old preview numbers, empty without a recipe', () => {
+  assert.equal(workshopMaterialsText([material('月光露', 2, 3), material('星砂', 5, 5)]), '材料：月光露 2/3 · 星砂 5/5');
+  assert.equal(workshopMaterialsText([]), '');
+  assert.equal(workshopMaterialsText(undefined), '');
+});
+
+test('workshop craft rows: craftable first, each group in catalog order; the button follows canCraft', () => {
+  const rows = workshopCraftRows([
+    { id: 'a', name: 'A', preview: { canCraft: false, materials: [material('葉', 1, 2)] } },
+    { id: 'b', name: 'B', preview: { canCraft: true, materials: [material('葉', 4, 2)] } },
+    { id: 'c', name: '', preview: null },
+    { id: 'd', name: 'D', preview: { canCraft: true, materials: [] } },
+  ]);
+  assert.deepEqual(rows.map((row) => [row.id, row.canCraft]), [['b', true], ['d', true], ['a', false], ['c', false]]);
+  assert.equal(rows[0].text, '材料：葉 4/2');
+  assert.equal(rows[3].name, 'c', 'a missing name falls back to the id');
+  assert.deepEqual(workshopCraftRows(null), []);
+});
+
+test('achievement rows: the old filter meanings, claimable first, progress capped at the target', () => {
+  const items = [achievementItem('x', 'locked', 3, 10), achievementItem('y', 'claimed', 12, 10), achievementItem('z', 'claimable', 15, 10), { status: 'locked' }];
+  assert.deepEqual(LITE_ACHIEVEMENT_FILTERS, ['all', 'claimable', 'done']);
+  assert.deepEqual(achievementRows(items, 'all'), [
+    { id: 'z', name: '名z', claimable: true, text: '10 / 10' },
+    { id: 'x', name: '名x', claimable: false, text: '3 / 10' },
+    { id: 'y', name: '名y', claimable: false, text: '已完成' },
+  ]);
+  assert.deepEqual(achievementRows(items, 'claimable').map((row) => row.id), ['z']);
+  assert.deepEqual(achievementRows(items, 'done').map((row) => row.id), ['y'], '已完成 is the old done filter: claimed only');
+  assert.equal(achievementRows([achievementItem('n', 'locked', NaN, undefined)])[0].text, '0 / 0');
+  assert.deepEqual(achievementRows(undefined), []);
+});
+
+test('source guard: the workshop and achievements views never import ui.js, never write, and act only through the old entries', () => {
+  for (const [source, services] of [[workshopLite, { '../workshopService.js': ['getCraftingPreview', 'getEnabledCraftables', 'getItemInventory'] }], [achievementsLite, {}]]) {
+    const imports = [...source.matchAll(/import \{([^}]*)\} from '([^']+)'/g)].map((match) => ({ names: match[1].split(',').map((name) => name.trim()), from: match[2] }));
+    assert.ok(imports.length > 0);
+    assert.ok(!imports.some(({ from }) => /(^|\/)ui\.js$/.test(from)), 'no ui.js');
+    const serviceImports = imports.filter(({ from }) => /Service\.js$|\/db\.js$/.test(from));
+    assert.deepEqual(Object.fromEntries(serviceImports.map(({ from, names }) => [from, names.sort()])), services, 'reads only');
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    assert.ok(!/\b(?:dbPut|dbMutateRecords|craftItem|useBondItem|claimAchievementReward|claimAllAchievementRewards|equipTitle|spendMaterials?|localStorage|sessionStorage|indexedDB|STORES\.)/.test(code), 'no writes or storage');
+    assert.ok(!/\sdata-action=/.test(source), 'no shared data-action attribute: the old view handlers never see our controls');
+    assert.match(functionSource(source, source === workshopLite ? 'renderLiteWorkshop' : 'renderLiteAchievements'), /try \{ renderParts\(\); \} catch \(err\) \{ console\.warn\(/, 'a broken render never throws into the old one');
+    assert.match(source, /attributeFilter: \['data-lite-home'\]/, 'a switch flip redraws the open page');
+  }
+  assertInOrder(functionSource(workshopLite, 'craft'), ['if (lwUi.crafting || !old || old.disabled) return;', 'lwUi.crafting = true;', 'button.disabled = true;',
+    'await trackUpdateActivity(handleWorkshopClick)({ target: old });', '} finally {', 'lwUi.crafting = false;']);
+  assert.ok(workshopLite.includes('#workshop-content [data-action="craft-item"][data-item-id="${CSS.escape(id)}"][data-qty="1"]'), 'the old 製作 x1 button is the target');
+  assert.match(functionSource(workshopLite, 'onClick'), /handleWorkshopTabClick\(\{ target: old \}\)/, 'tabs switch through the old tab handler');
+  assertInOrder(functionSource(achievementsLite, 'claim'), ['if (laUi.claiming || !old || old.disabled) return;', 'laUi.claiming = true;', 'button.disabled = true;',
+    'await trackUpdateActivity(handleAchievementClaim)(old);', '} finally {', 'laUi.claiming = false;']);
+  assert.ok(achievementsLite.includes('#achievement-list [data-action="claim-achievement"][data-id="${CSS.escape(id)}"]'), 'the old 領取獎勵 button is the target');
+  assert.match(functionSource(achievementsLite, 'onClick'), /setAchievementFilter\(filter\);\s*renderAchievementsView\(\);/, 'the toggle is the old filter');
+});
+
+test('source guard: every value in the workshop and achievements markup is escaped', () => {
+  const craftRow = functionSource(workshopLite, 'rowHtml');
+  for (const needle of ['data-lw-craft="${escapeHtml(row.id)}"', 'data-lw-focus="craft-${escapeHtml(row.id)}"', '${escapeHtml(row.name)}', '${escapeHtml(row.text)}']) assert.ok(craftRow.includes(needle), needle);
+  const achRow = functionSource(achievementsLite, 'rowHtml');
+  for (const needle of ['data-la-claim="${escapeHtml(row.id)}"', 'data-la-focus="claim-${escapeHtml(row.id)}"', '${escapeHtml(row.name)}', '${escapeHtml(row.text)}']) assert.ok(achRow.includes(needle), needle);
+  assert.ok(!/\$\{row\.[\w.]*\}/.test(craftRow + achRow), 'no bare data value in the markup');
+});
+
+test('source guard: the workshop and achievements containers are static and hidden; old children are only hidden by CSS', () => {
+  for (const [view, id, ids] of [['workshop', 'lite-workshop', ['workshop-summary', 'workshop-tabs', 'workshop-content']],
+    ['achievements', 'lite-achievements', ['achievement-summary', 'achievement-title-bar', 'achievement-filters', 'achievement-list']]]) {
+    const start = indexHtml.indexOf(`<main id="view-${view}"`);
+    const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+    assert.match(main, new RegExp(`</header>\\s*<section id="${id}"[^>]*\\bhidden\\b`), `${id} follows the old header, hidden`);
+    const lite = main.slice(main.indexOf(`id="${id}"`), main.indexOf('</section>', main.indexOf(`id="${id}"`)));
+    assert.ok(!/data-action=|data-goto=/.test(lite), 'no shared data-action or data-goto in the static container');
+    assert.match(lite, /<p class="lh-sr" data-l[wa]="live" aria-live="polite"><\/p>/);
+    for (const old of ids) assert.ok(main.includes(`id="${old}"`), `${old} is still in the page`);
+    assert.match(main, /<button class="page-back-btn" data-goto="more" type="button" aria-label="返回更多">/, 'the old back button (syncPartnerBack retargets it)');
+  }
+  const css = readRoot('src/lite-home.css');
+  for (const rule of [
+    'body[data-lite-home="on"] #app #view-workshop > :not(.page-header, #lite-workshop) { display: none !important; }',
+    'body[data-lite-home="on"] #app #view-achievements > :not(.page-header, #lite-achievements) { display: none !important; }',
+    'body[data-lite-home="on"] #app #view-workshop > #lite-workshop.is-gift:not([hidden]) ~ #workshop-content { display: block !important; }',
+  ]) assert.ok(css.includes(rule), rule);
+  assert.match(indexHtml, /data-la-filter="all" aria-pressed="true">全部<[\s\S]*?data-la-filter="claimable"[^>]*>可領取<[\s\S]*?data-la-filter="done"[^>]*>已完成</);
+});
+
+test('source guard: the old workshop and achievements views only add the redraw hook and two getters', () => {
+  assert.ok(!/isLiteHomeActive|liteHome/i.test(workshopViewSource.replace(/renderLiteWorkshop/g, '')), 'no lite branch in the old workshop view');
+  assert.ok(!/isLiteHomeActive|liteHome/i.test(achievementsViewSource.replace(/renderLiteAchievements/g, '')), 'no lite branch in the old achievements view');
+  assert.match(functionSource(workshopViewSource, 'renderWorkshopView'), /\{\s*drawWorkshopView\(\);\s*renderLiteWorkshop\?\.\(\);\s*\}$/, 'redrawn last, after every early return');
+  assert.match(functionSource(achievementsViewSource, 'renderAchievementsView'), /\{\s*drawAchievementsView\(\);\s*renderLiteAchievements\?\.\(\);\s*\}$/);
+  assertInOrder(functionSource(workshopViewSource, 'drawWorkshopView'), ['if (!state) return;', "if (workshopTab === 'craft') {", 'data-action="craft-item"', 'buildWorkshopGiftView({']);
+  assertInOrder(functionSource(achievementsViewSource, 'drawAchievementsView'), ['if (!summary?.catalogLoaded) {', "if (achievementFilter === 'done') {", 'items.map(renderAchievementCard)']);
+  const claim = functionSource(uiSource, 'handleAchievementClaim');
+  assertInOrder(claim, ['if (!achId || claimBtn.disabled) return;', 'claimBtn.disabled = true;', 'await claimAchievementReward(achId);',
+    "await onRefresh({ renderMode: ['achievements', 'tasks'] });", 'claimBtn.disabled = false;']);
+  assert.match(uiSource, /if \(claimBtn\) await handleAchievementClaim\(claimBtn\);/, 'the old delegated click uses the same handler');
+  assert.match(uiSource, /connectWorkshopView\(\{[^}]*\brenderLiteWorkshop\b[^}]*\}\);/);
+  assert.match(uiSource, /connectAchievementsView\(\{[^}]*\brenderLiteAchievements\b[^}]*\}\);/);
+  assert.match(uiSource, /connectLiteWorkshopView\(\{ state \}\);/);
+  assert.match(uiSource, /connectLiteAchievementsView\(\{ claimAllButtonHtml, handleAchievementClaim, state \}\);/);
+});
+
+test('version and precache include the workshop and achievements views', () => {
+  assert.equal(APP_VERSION, '3.24.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3240-lite-workshop');
+  assert.ok(readRoot('service-worker.js').includes('V3.24.0'));
+  for (const file of ['src/ui/liteWorkshopView.js', 'src/ui/liteAchievementsView.js']) {
+    assert.ok(readRoot('service-worker.js').includes(`'${file}',`), `${file} in PRECACHE_URLS`);
+    assert.ok(readRoot('src/uiSourceParts.js').includes(`'${file}',`), `${file} in uiSourceParts`);
+  }
 });

@@ -23,6 +23,8 @@ export const UI_SOURCE_PARTS = Object.freeze([
   'src/ui/liteGachaView.js',
   'src/ui/liteHomeView.js',
   'src/ui/liteMoreView.js',
+  'src/ui/liteWorkshopView.js',
+  'src/ui/liteAchievementsView.js',
   'src/ui/litePartnerView.js',
   'src/ui/taskListView.js',
   'src/ui/modalHost.js',
