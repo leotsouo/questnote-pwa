@@ -8,6 +8,7 @@ import {
   formatLiteDate, formatShortDate, pickCompanionLine, CALM_LINE, UNDO_COMPLETE_TEXT, UNDO_HABIT_TEXT,
   expeditionPhase, liteNavTarget, partnerNotice, partnerRowWords,
   matchesCollectionQuery, groupCollection, collectionMilestoneLine, petSeriesKey,
+  summonPityLine, summonButtons, summonPoolRows,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -345,6 +346,7 @@ test('source guard: every lite-home.css selector is scoped to the switched-on bo
     '.settings-lite-home .settings-toggle:has(#lite-home-toggle:disabled)',
     'body:not([data-lite-home="on"]) .lite-only',
     'body:not([data-lite-home="on"]) #lite-collection',
+    'body:not([data-lite-home="on"]) #lite-gacha',
   ]);
   const selectors = cssSelectors(css);
   assert.ok(selectors.length > 80, `parsed ${selectors.length} selectors`);
@@ -573,8 +575,157 @@ test('collection view tolerates the lite hooks not being injected', () => {
   assert.ok(!/[^.]\bisLiteHomeActive\(\)/.test(source.replace("typeof isLiteHomeActive === 'function' && isLiteHomeActive()", '')), 'no bare call left');
 });
 
-test('version and precache include the collection view', () => {
-  assert.equal(APP_VERSION, '3.20.0');
+test('precache includes the collection view', () => {
   assert.ok(readRoot('service-worker.js').includes("'src/ui/liteCollectionView.js',"));
   assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteCollectionView.js',"));
+});
+
+/* ---------- V3.21.0 summon page (spec: docs/lite-summon-spec.md) ---------- */
+
+const gachaLite = readRoot('src/ui/liteGachaView.js');
+const gachaViewSource = readRoot('src/ui/gachaView.js');
+
+test('summon pity line: both, one, none, and a counter at the limit', () => {
+  assert.equal(summonPityLine({ ssr: 30, ur: 100 }, { ssrPity: 4, urPity: 10 }), '再 26 次必得 SSR · 再 90 次必得 UR');
+  assert.equal(summonPityLine({ ssr: 30, ur: 100 }, {}), '再 30 次必得 SSR · 再 100 次必得 UR', 'missing counters count as zero');
+  assert.equal(summonPityLine({ ssr: 30 }, { ssrPity: 1, urPity: 1 }), '再 29 次必得 SSR');
+  assert.equal(summonPityLine({ ur: 100 }, { ssrPity: 1, urPity: 1 }), '再 99 次必得 UR');
+  for (const none of [undefined, null, {}, { ssr: 0, ur: 0 }, { ssr: 'x' }]) assert.equal(summonPityLine(none, { ssrPity: 1 }), '');
+  // The draw made at limit - 1 is the guaranteed one (gachaTransactionCore.determineRarity).
+  assert.equal(summonPityLine({ ssr: 30, ur: 100 }, { ssrPity: 29, urPity: 99 }), '再 1 次必得 SSR · 再 1 次必得 UR');
+  assert.equal(summonPityLine({ ssr: 30, ur: 100 }, { ssrPity: 35, urPity: 120 }), '再 1 次必得 SSR · 再 1 次必得 UR', 'never zero or negative');
+});
+
+test('summon buttons: enough, short and exactly enough; no pool means no draw', () => {
+  assert.deepEqual(summonButtons({ stardust: 1020, singleCost: 100, tenCost: 1000 }), {
+    single: { text: '召喚一次 · 100 星塵', enabled: true }, ten: { text: '召喚十次 · 1000 星塵', enabled: true } });
+  assert.deepEqual(summonButtons({ stardust: 40, singleCost: 100, tenCost: 1000 }), {
+    single: { text: '還差 60 星塵', enabled: false }, ten: { text: '十次還差 960 星塵', enabled: false } });
+  assert.deepEqual(summonButtons({ stardust: 100, singleCost: 100, tenCost: 1000 }), {
+    single: { text: '召喚一次 · 100 星塵', enabled: true }, ten: { text: '十次還差 900 星塵', enabled: false } });
+  assert.deepEqual(summonButtons({ stardust: 1000, singleCost: 100, tenCost: 1000 }).ten, { text: '召喚十次 · 1000 星塵', enabled: true });
+  assert.deepEqual(summonButtons({ stardust: 500, singleCost: null, tenCost: null }), {
+    single: { text: '召喚一次', enabled: false }, ten: { text: '召喚十次', enabled: false } });
+  assert.deepEqual(summonButtons({ singleCost: 100, tenCost: 1000 }).single, { text: '還差 100 星塵', enabled: false }, 'an unread wallet is empty');
+});
+
+test('summon pool rows: active pools only, catalog order, the current one and the featured word', () => {
+  const pools = [
+    { id: 'standard', name: '星旅之原', active: true },
+    { id: 'old', name: '已停用', active: false },
+    { id: 'bloom', name: '永眠花庭', active: true },
+    { name: '沒有 id', active: true },
+    null,
+  ];
+  assert.deepEqual(summonPoolRows(pools, 'bloom', 'bloom'), [
+    { id: 'standard', name: '星旅之原', word: '持續開放', current: false },
+    { id: 'bloom', name: '永眠花庭', word: '最新登場', current: true },
+  ]);
+  assert.deepEqual(summonPoolRows(pools, 'standard').map((row) => row.word), ['持續開放', '持續開放'], 'no featured pool');
+  assert.deepEqual(summonPoolRows(undefined, 'x'), []);
+});
+
+test('source guard: the summon view never imports ui.js, never writes, and draws only through the injected handlers', () => {
+  const imports = [...gachaLite.matchAll(/import \{([^}]*)\} from '([^']+)'/g)].map((match) => ({ names: match[1].split(',').map((name) => name.trim()), from: match[2] }));
+  assert.ok(imports.length > 0);
+  assert.ok(!imports.some(({ from }) => /(^|\/)ui\.js$/.test(from)), 'no ui.js');
+  assert.ok(!imports.some(({ from }) => /(gachaService|rewardService|collectionService|poolUnlockService|poolDebutService|db|preferencesService)\.js$/.test(from)),
+    imports.map(({ from }) => from).join(', '));
+  const names = imports.flatMap((entry) => entry.names);
+  for (const write of ['handlePull', 'handleTenPull', 'handleGachaPoolSelectChange', 'pullOnce', 'performTenPull', 'spendStardust', 'setSelectedPoolId', 'addPetToCollection', 'updateGachaStats']) {
+    assert.ok(!names.includes(write), `${write} is not imported`);
+  }
+  assert.match(gachaLite, /\(\{ handleGachaPoolSelectChange, handlePull, handleTenPull, state, switchView \} = deps\);/, 'the draw and pool switch are injected');
+  const code = gachaLite.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\b(?:dbPut|dbMutateRecords|claim\w*\(|localStorage|sessionStorage|indexedDB|STORES\.)/i.test(code), 'no writes or storage');
+  assert.ok(!/data-action=/.test(gachaLite), 'no shared data-action: the old view-gacha handler never sees our controls');
+  assert.match(functionSource(gachaLite, 'pull'), /each\.disabled = true;[\s\S]*trackUpdateActivity\(button\.dataset\.lgCount === '10' \? handleTenPull : handlePull\)\(\)/,
+    'disabled before the handler runs; the handler is the old one');
+  assert.match(functionSource(gachaLite, 'syncPull'), /button\.disabled = !label\.enabled \|\| Boolean\(document\.getElementById\(legacyId\)\?\.disabled\)/,
+    'never enabled while the old button is locked');
+  assert.match(functionSource(gachaLite, 'choosePool'), /select\.value = id;\s*await trackUpdateActivity\(handleGachaPoolSelectChange\)\(\{ target: select \}\)/, 'the old switch path');
+});
+
+test('source guard: every value in the summon markup is escaped', () => {
+  const pool = functionSource(gachaLite, 'poolHtml');
+  for (const needle of ['${escapeHtml(pool.name)}</p>', 'data-lg-pool="${escapeHtml(row.id)}"', 'data-lg-focus="pool-${escapeHtml(row.id)}"',
+    '${escapeHtml(row.name)}', "escapeHtml(row.word)", '${escapeHtml(pool.name)} · 換卡池']) assert.ok(pool.includes(needle), needle);
+  const hero = functionSource(gachaLite, 'heroHtml');
+  for (const needle of ['src="${escapeHtml(src)}"', 'data-fallback="${escapeHtml(absolute(', 'alt="${escapeHtml(alt)}"', '${escapeHtml(hero.name)}', '${escapeHtml(hero.title)}', '${escapeHtml(line)}']) {
+    assert.ok(hero.includes(needle), needle);
+  }
+  assert.ok(!/\$\{(?:pool|row|hero|line|src|alt)[\w.]*\}/.test(pool + hero), 'no bare data value in the markup');
+});
+
+test('source guard: pulls and pool switches are blocked while a switch or a debut is running', () => {
+  assert.ok(gachaLite.includes('const drawBusy = () => switching || Boolean(maybePlayPoolDebut._inflight);'));
+  assert.ok(functionSource(gachaLite, 'pull').includes('if (button.disabled || drawBusy()) return;'));
+  const choose = functionSource(gachaLite, 'choosePool');
+  assert.match(choose, /drawBusy\(\)\) return;\s*switching = true;\s*try \{[\s\S]*\} finally \{\s*switching = false;\s*renderLiteGacha\(\);/);
+  assert.ok(functionSource(gachaLite, 'syncPull').includes('|| drawBusy();'));
+  assert.ok(functionSource(gachaLite, 'poolHtml').includes('|| drawBusy();'));
+  assert.ok(choose.includes("now?.id === id) part('live')"), 'the live line only after the switch really landed');
+});
+
+test('source guard: the unmet standard hero stays a grey preview without a name', () => {
+  assert.match(functionSource(gachaLite, 'heroModel'), /silhouette: pool\.id === 'standard' && !met/);
+  const hero = functionSource(gachaLite, 'heroHtml');
+  const caption = hero.slice(hero.indexOf('const caption = silhouette'), hero.indexOf('const alt'));
+  const colon = caption.indexOf('\n    : ');
+  assert.ok(colon > 0, 'the caption ternary splits into two halves');
+  const greyHalf = caption.slice(0, colon);
+  assert.ok(greyHalf.includes('hero.title'), 'the grey preview shows the title');
+  assert.ok(!greyHalf.includes('hero.name'), 'and never the name');
+  assert.ok(caption.slice(colon).includes('hero.name'), 'the name belongs to the other half');
+  // The name already sits in the caption; the picture only describes the grey preview, which has no name to repeat.
+  assert.ok(hero.includes("const alt = silhouette ? `${hero.title || hero.rarity || ''} 黑白預覽`.trim() : '';"));
+});
+
+test('source guard: the summon container is static and hidden; old children are only hidden by CSS', () => {
+  const start = indexHtml.indexOf('<main id="view-gacha"');
+  const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+  assert.match(main, /<main id="view-gacha" class="view">\s*<section id="lite-gacha"[^>]*\bhidden\b/, 'first child, hidden');
+  const lite = main.slice(0, main.indexOf('</section>'));
+  assert.ok(!/data-action=/.test(lite), 'no data-action in the static container');
+  assert.match(lite, /aria-label="返回夥伴"/);
+  assert.match(lite, /data-lg-action="details" aria-expanded="false" aria-controls="gacha-panel"/);
+  assert.match(lite, /<p class="lh-sr" data-lg="live" aria-live="polite">/);
+  for (const id of ['gacha-panel', 'btn-pull', 'btn-pull-ten', 'gacha-pool-select', 'gacha-rates', 'gacha-theme-details', 'gacha-awakening-panel', 'gacha-pet-awakening-guide', 'gacha-daily-blessing-entry']) {
+    assert.ok(main.includes(`id="${id}"`), `${id} is still in the page`);
+  }
+  const css = readRoot('src/lite-home.css');
+  assert.ok(css.includes('body:not([data-lite-home="on"]) #lite-gacha { display: none !important; }'));
+  assert.ok(css.includes('body[data-lite-home="on"] #app #view-gacha > :not(#lite-gacha) { display: none !important; }'));
+  assert.ok(css.includes('body[data-lite-home="on"] #app #view-gacha > #lite-gacha.is-details-open:not([hidden]) ~ #gacha-panel { display: block !important; }'));
+});
+
+test('source guard: gachaView only adds the lite hooks; off, every old path returns as before', () => {
+  assert.ok(gachaViewSource.includes("const liteHomeOn = () => typeof isLiteHomeActive === 'function' && isLiteHomeActive();"));
+  assert.ok(!/[^.]\bisLiteHomeActive\(\)/.test(gachaViewSource.replace("typeof isLiteHomeActive === 'function' && isLiteHomeActive()", '')), 'no bare call left');
+  assert.ok(!/[^?]\brenderLiteGacha\(\)/.test(gachaViewSource.replace(/renderLiteGacha\?\.\(\)/g, '')), 'every call tolerates a missing hook');
+  const guard = functionSource(gachaViewSource, 'liteGuarded');
+  assert.ok(guard.includes('if (!liteHomeOn()) return run();'), 'off, the old code runs directly with its own return value and exceptions');
+  assert.match(guard, /try \{ run\(\); \} catch \(err\) \{ console\.warn\(.*, err\); \} finally \{ renderLiteGacha\?\.\(\); \}/, 'on, nothing is thrown and our page redraws');
+  assert.ok(functionSource(gachaViewSource, 'renderGachaView').includes("return liteGuarded('renderGachaView', renderGachaViewLegacy);"));
+  assert.match(functionSource(gachaViewSource, 'updateGachaAffordability'), /^export function updateGachaAffordability\(\) \{\n  return liteGuarded\('updateGachaAffordability', \(\) => \{\n[\s\S]*\n  \}\);\n\}$/);
+  const render = functionSource(gachaViewSource, 'renderGachaViewLegacy');
+  assert.match(render, /if \(renderEncounterView\('gacha', state, onRefresh, encounterActions\(\)\) && !liteHomeOn\(\)\) return;/,
+    'the encounter surface still renders first; only the lite page goes on to the old pieces');
+  assert.match(render, /renderGachaDailyBlessingEntry\(\);\s*renderLiteGacha\?\.\(\);\s*\}$/, 'redrawn last');
+  const afford = functionSource(gachaViewSource, 'updateGachaAffordability');
+  assert.match(afford, /if \(!LOCAL_ART_PREVIEW && !liteHomeOn\(\) && document\.querySelector\('#view-gacha \.identity-surface'\)\) \{\s*renderEncounterView\('gacha', state, onRefresh, encounterActions\(\)\);\s*return;/);
+  assert.match(afford, /renderLiteGacha\?\.\(\);\s*\}\);\s*\}$/, 'redrawn last');
+  for (const name of ['handlePull', 'handleTenPull', 'handleGachaPoolSelectChange', 'maybePlayPoolDebut', 'playPostPullPresentation']) {
+    assert.ok(!/liteHomeOn|renderLiteGacha/.test(functionSource(gachaViewSource, name)), `${name} is untouched`);
+  }
+  assert.match(uiSource, /connectLiteGachaView\(\{ handleGachaPoolSelectChange, handlePull, handleTenPull, state, switchView \}\);/);
+  assert.match(uiSource, /connectGachaView\(\{[^}]*\bisLiteHomeActive\b[^}]*\brenderLiteGacha\b[^}]*\}\);/);
+});
+
+test('version and precache include the summon view', () => {
+  assert.equal(APP_VERSION, '3.21.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3210-lite-summon');
+  assert.ok(readRoot('service-worker.js').includes("'src/ui/liteGachaView.js',"));
+  assert.ok(readRoot('service-worker.js').includes('V3.21.0'));
+  assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteGachaView.js',"));
 });

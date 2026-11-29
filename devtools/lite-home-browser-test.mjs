@@ -703,6 +703,328 @@ try {
   await page.locator('#lite-collection [data-lc-action="unmet"]').click();
   step('unmet label starts with ???, search updates the live line');
 
+  /* ---------- V3.21.0 summon page (docs/lite-summon-spec.md) ---------- */
+  const lite = page.locator('#lite-gacha');
+  const single = page.locator('#lite-gacha [data-lg-action="pull"][data-lg-count="1"]');
+  const ten = page.locator('#lite-gacha [data-lg-action="pull"][data-lg-count="10"]');
+  const pityText = () => page.locator('#lite-gacha [data-lg="pity"]').textContent();
+  const pityNumbers = async () => (await pityText()).match(/^再 (\d+) 次必得 SSR · 再 (\d+) 次必得 UR$/)?.slice(1).map(Number);
+  const summonFacts = () => page.evaluate(async () => {
+    const [gacha, reward, collection, economy] = await Promise.all(['gachaService', 'rewardService', 'collectionService', 'encounterEconomyService'].map((name) => import(`/src/${name}.js`)));
+    const stats = await gacha.getGachaStats();
+    return { stats, stardust: (await reward.getWallet()).stardust, owned: (await collection.getCollection()).length,
+      fragments: (await economy.getEncounterEconomy())?.balance || 0 };
+  });
+  const skipDebut = async () => {
+    const debut = page.locator('.dream-debut-overlay [data-role="skip"]');
+    if (await debut.waitFor({ timeout: 2500 }).then(() => true, () => false)) {
+      await debut.click().catch(() => {});
+      await page.locator('.dream-debut-overlay').waitFor({ state: 'detached' });
+    }
+  };
+  const seedStardust = async (amount) => {
+    await page.evaluate(async (value) => {
+      if (!window.__questNoteOnboardingTest) throw Error('No database guard: refusing to seed');
+      await (await import('/src/rewardService.js')).setStardust(value);
+    }, amount);
+    await page.reload();
+    await page.locator('#app-loader').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  };
+  const openSummon = async () => {
+    await navTo('partner');
+    await page.locator('#view-partner [data-lh-go="gacha"]').click();
+    await page.locator('#view-gacha.active').waitFor();
+    await skipDebut();
+    await lite.waitFor({ state: 'visible' });
+  };
+  // Skips the encounter ceremony until its committed result (one) or batch summary (ten), then closes it like a user.
+  const finishReveal = async () => {
+    await page.locator('#identity-reveal-dialog').waitFor({ state: 'visible', timeout: 15000 });
+    const done = page.locator('#identity-reveal-dialog .reveal-shell[data-phase="result"]');
+    for (let i = 0; i < 80 && !(await done.isVisible()); i += 1) {
+      const skip = page.locator('[data-identity-action="skip-reveal"]:visible, .dream-bloom-overlay [data-action="skip"]:visible');
+      if (await skip.count()) await skip.first().click().catch(() => {});
+      await page.waitForTimeout(250);
+    }
+    await done.waitFor();
+    await page.locator('[data-identity-action="skip-reveal"]').first().click();
+    await page.locator('#identity-reveal-dialog').waitFor({ state: 'hidden' });
+  };
+  // Whichever kind of draw happened: skip to its end (result phase or batch summary) and close it.
+  const finishAny = async () => {
+    await page.locator('#identity-reveal-dialog').waitFor({ state: 'visible', timeout: 15000 });
+    const end = page.locator('#identity-reveal-dialog .reveal-shell[data-phase="result"], #identity-reveal-dialog .batch-summary');
+    for (let i = 0; i < 80 && !(await end.first().isVisible().catch(() => false)); i += 1) {
+      const skip = page.locator('[data-identity-action="skip-reveal"]:visible, .dream-bloom-overlay [data-action="skip"]:visible');
+      if (await skip.count()) await skip.first().click().catch(() => {});
+      await page.waitForTimeout(250);
+    }
+    await end.first().waitFor();
+    if (await page.locator('#identity-reveal-dialog .batch-summary').isVisible()) await page.locator('#identity-reveal-dialog .batch-summary [data-identity-action="close-reveal"]').last().click();
+    else await page.locator('[data-identity-action="skip-reveal"]').first().click();
+    await page.locator('#identity-reveal-dialog').waitFor({ state: 'hidden' });
+  };
+  const SUMMON_HIDDEN = ['.identity-surface', '.pool-navigation', '.summon-wallet', '.guided-feature-hint', '#gacha-ssr-bar', '#gacha-ur-bar',
+    '#gacha-theme-stage', '#gacha-daily-blessing-entry', '#gacha-panel', '.summon-sanctuary'];
+  const visibleSummonOld = () => page.evaluate((list) => list.filter((selector) => [...document.querySelectorAll(`#view-gacha ${selector}`)].some((el) => el.getClientRects().length > 0)), SUMMON_HIDDEN);
+
+  // 28. Partner -> 召喚: hero, two buttons, wallet and pity; the old rail, bars and hint are hidden; dark / light / 320.
+  await setTheme('default');
+  await seedStardust(1050);
+  await openSummon();
+  await single.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#lite-gacha .lg-title').textContent(), '召喚');
+  assert.equal(await page.locator('#lite-gacha [data-lg-action="back"]').getAttribute('aria-label'), '返回夥伴');
+  await page.locator('#lite-gacha .lg-art').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => document.querySelector('#lite-gacha .lg-art')?.complete && document.querySelector('#lite-gacha .lg-art').naturalWidth > 0);
+  const artBox = await page.locator('#lite-gacha .lg-art').boundingBox();
+  assert.ok(artBox.width <= 260.5 && Math.abs(artBox.width - artBox.height) < 2, `square art up to 260px: ${artBox.width}x${artBox.height}`);
+  const cost = Number((await single.textContent()).match(/^召喚一次 · (\d+) 星塵$/)?.[1]);
+  assert.ok(cost > 0, `single text: ${await single.textContent()}`);
+  assert.equal(await ten.textContent(), `召喚十次 · ${cost * 10} 星塵`);
+  assert.equal(await single.isEnabled(), true);
+  assert.equal(await ten.isEnabled(), true);
+  assert.equal(await page.locator('#lite-gacha [data-lg="wallet"]').textContent(), '現有 1,050 星塵');
+  const pityBefore = await pityNumbers();
+  assert.ok(pityBefore, `pity line: ${await pityText()}`);
+  assert.deepEqual(await visibleSummonOld(), [], 'old pieces are hidden');
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#view-gacha > :not(#lite-gacha)')]
+    .filter((el) => el.getClientRects().length > 0).map((el) => el.id || el.className)), [], 'no other child of the view is visible');
+  const accentButtons = await page.evaluate(() => {
+    const accent = getComputedStyle(document.querySelector('#lite-gacha .lg-pull')).backgroundColor;
+    return [...document.querySelectorAll('#lite-gacha button')].filter((el) => el.getClientRects().length && getComputedStyle(el).backgroundColor === accent).length;
+  });
+  assert.equal(accentButtons, 1, 'one accent button on the page');
+  const targets = await page.locator('#lite-gacha button').evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().height));
+  assert.ok(targets.every((height) => height >= 44), `tap targets at least 44px: ${targets}`);
+  assert.ok(await overflow() <= 0, 'summon 390: no horizontal overflow');
+  await toastsGone();
+  await shot('summon-dark.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await toastsGone();
+  await shot('summon-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, 'summon 320: no horizontal overflow');
+  await toastsGone();
+  await shot('summon-320.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  step('summon: hero, buttons, wallet and pity line; old pieces hidden; one accent; 44px targets; no overflow at 390 and 320');
+
+  // 29. A single draw through the main button: the old reveal plays, then wallet, pity and collection move once.
+  const beforePull = await summonFacts();
+  await single.click();
+  await finishReveal();
+  await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="1"]').disabled);
+  const afterPull = await summonFacts();
+  assert.equal(afterPull.stats.totalPulls - beforePull.stats.totalPulls, 1, 'one draw');
+  assert.equal(beforePull.stardust - afterPull.stardust, cost, 'charged one price');
+  assert.ok(afterPull.owned > beforePull.owned || afterPull.fragments > beforePull.fragments, 'a new collection record or encounter fragments');
+  assert.equal(await page.locator('#lite-gacha [data-lg="wallet"]').textContent(), `現有 ${afterPull.stardust.toLocaleString('zh-TW')} 星塵`);
+  const pityAfter = await pityNumbers();
+  const counters = afterPull.stats.poolPity?.[afterPull.stats.selectedPoolId] || {};
+  assert.ok(pityAfter[1] === pityBefore[1] - 1 || counters.urPity === 0, `UR count went down by one (or reset): ${pityBefore} -> ${pityAfter}`);
+  assert.ok(pityAfter[0] === pityBefore[0] - 1 || counters.ssrPity === 0, `SSR count went down by one (or reset): ${pityBefore} -> ${pityAfter}`);
+  assert.equal(await lite.isVisible(), true, 'back on the lite summon page');
+  step('single draw: old reveal, one charge, pity and wallet redrawn, collection grows');
+
+  // 30. Two taps in the same tick draw once.
+  const beforeDouble = await summonFacts();
+  await page.evaluate(() => {
+    const button = document.querySelector('#lite-gacha [data-lg-count="1"]');
+    button.click();
+    button.click();
+  });
+  await finishReveal();
+  await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="1"]').disabled);
+  await quiet();
+  const afterDouble = await summonFacts();
+  assert.equal(afterDouble.stats.totalPulls - beforeDouble.stats.totalPulls, 1, 'double tap draws once');
+  assert.equal(beforeDouble.stardust - afterDouble.stardust, cost, 'double tap charges once');
+  step('double tap draws and charges once');
+
+  // 31. Not enough stardust: the main button is off and names the gap.
+  await seedStardust(40);
+  await openSummon();
+  await page.waitForFunction((text) => document.querySelector('#lite-gacha [data-lg-count="1"]')?.textContent === text, `還差 ${cost - 40} 星塵`);
+  assert.equal(await single.isDisabled(), true);
+  assert.equal(await ten.isDisabled(), true);
+  assert.equal(await ten.textContent(), `十次還差 ${cost * 10 - 40} 星塵`);
+  await toastsGone();
+  await shot('summon-short.png');
+  // The off state of both buttons stays readable in dark and light.
+  const offText = ['#lite-gacha .lg-pull', '#lite-gacha .lg-pull-ten'];
+  assert.equal((await lowestContrast(offText)).length, 2, 'both off buttons measured');
+  for (const { selector, ratio } of await lowestContrast(offText)) assert.ok(ratio >= 4.5, `dark off ${selector} contrast ${ratio.toFixed(2)}`);
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await settle();
+  for (const { selector, ratio } of await lowestContrast(offText)) assert.ok(ratio >= 4.5, `light off ${selector} contrast ${ratio.toFixed(2)}`);
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  step('short of stardust: both buttons off with the gap, readable in dark and light');
+
+  // 32. Pools: the name opens a text list; another pool changes the name, hero and price through the old switch path.
+  const poolButton = page.locator('#lite-gacha [data-lg-action="pools"]');
+  assert.equal(await poolButton.getAttribute('aria-expanded'), 'false');
+  const poolBefore = await poolButton.textContent();
+  const heroBefore = await page.locator('#lite-gacha .lg-art').getAttribute('src');
+  await poolButton.click();
+  assert.equal(await poolButton.getAttribute('aria-expanded'), 'true');
+  const rows = page.locator('#lite-gacha [data-lg-pool]');
+  assert.ok(await rows.count() >= 2, 'at least two pools');
+  // The app's icon language swaps the ✓ glyph for its check icon.
+  const currentWord = page.locator('#lite-gacha [data-lg-pool][aria-current="true"] .lg-row-word');
+  assert.equal((await currentWord.textContent()).replace('✓', '').trim(), '目前');
+  assert.equal(await currentWord.locator('.qn-inline-icon').count() + ((await currentWord.textContent()).includes('✓') ? 1 : 0), 1, 'with one check mark');
+  assert.ok(await overflow() <= 0, 'pools: no horizontal overflow');
+  await toastsGone();
+  await shot('summon-pools.png');
+  const target = await page.locator('#lite-gacha [data-lg-pool]:not([aria-current])').first().getAttribute('data-lg-pool');
+  await page.locator(`#lite-gacha [data-lg-pool="${target}"]`).click();
+  await skipDebut();
+  await page.waitForFunction((id) => document.querySelector('#gacha-pool-select')?.value === id, target);
+  await page.waitForFunction((before) => document.querySelector('#lite-gacha [data-lg-action="pools"]')?.textContent !== before, poolBefore);
+  assert.equal(await page.locator('#lite-gacha [data-lg-pool]').count(), 0, 'the list folded');
+  assert.equal((await summonFacts()).stats.selectedPoolId, target, 'stored through the old switch');
+  assert.notEqual(await page.locator('#lite-gacha .lg-art').getAttribute('src'), heroBefore, 'hero follows the pool');
+  assert.match(await single.textContent(), /^(召喚一次 · \d+ 星塵|還差 \d+ 星塵)$/);
+  step('pools: text list, ✓ 目前, another pool switches name, hero and price');
+
+  // 33. 「機率與詳情」 shows the old rates (readable), folds again.
+  const details = page.locator('#lite-gacha [data-lg-action="details"]');
+  assert.equal(await page.locator('#gacha-rates').isVisible(), false, 'folded: no rates');
+  await details.click();
+  assert.equal(await details.getAttribute('aria-expanded'), 'true');
+  await page.locator('#gacha-rates .rate-tag').first().waitFor({ state: 'visible' });
+  await page.locator('#gacha-theme-details dl').waitFor({ state: 'visible' });
+  const detailText = ['#gacha-rates .rate-tag__label', '#gacha-rates .rate-tag__value', '#gacha-theme-details dt', '#gacha-theme-details dd'];
+  const detailContrast = await lowestContrast(detailText);
+  assert.ok(detailContrast.length >= 4, `detail text found: ${detailContrast.length}`);
+  for (const { selector, ratio } of detailContrast) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, 'details: no horizontal overflow');
+  await details.evaluate((row) => row.scrollIntoView({ block: 'start' }));
+  await toastsGone();
+  await shot('summon-details.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await settle();
+  for (const { selector, ratio } of await lowestContrast(detailText)) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await details.click();
+  assert.equal(await page.locator('#gacha-rates').isVisible(), false, 'folded again');
+  step('details: the old rates and pool details, readable in dark and light, fold again');
+
+  // 33b. A pool whose awakening is still locked: 「機率與詳情」 shows no partner name or picture from the expansion.
+  const poolsOnPage = async () => { await page.locator('#lite-gacha [data-lg-action="pools"]').click(); };
+  const choose = async (id) => {
+    await poolsOnPage();
+    await page.locator(`#lite-gacha [data-lg-pool="${id}"]`).click();
+    await skipDebut();
+    await page.waitForFunction((value) => document.querySelector('#gacha-pool-select')?.value === value, id);
+    await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="1"]').disabled);
+  };
+  const price = async (button) => Number((await button.textContent()).match(/(\d+) 星塵$/)[1]);
+  await seedStardust(30000);
+  await openSummon();
+  await choose('eternal_slumber_bloom');
+  await page.waitForFunction(() => document.getElementById('lite-gacha').dataset.awakeningLocked === 'true');
+  const hiddenNames = await page.evaluate(async (poolId) => {
+    const { resolvePoolPresentationModel } = await import('/src/poolContentContract.js');
+    const pools = (await (await fetch('/data/pools.json')).json()).pools;
+    const pets = await (await fetch('/data/pets.json')).json();
+    const model = resolvePoolPresentationModel(pools.find((pool) => pool.id === poolId), Array.isArray(pets) ? pets : pets.pets, {}, { visualLocked: true });
+    return [...model.unlock.previewPets, model.unlock.rewardPet].filter(Boolean).map((pet) => pet.name);
+  }, 'eternal_slumber_bloom');
+  assert.ok(hiddenNames.length >= 2, `expansion partner names from the catalog: ${hiddenNames}`);
+  await page.locator('#lite-gacha [data-lg-action="details"]').click();
+  await page.locator('#gacha-awakening-panel').evaluate((panel) => { panel.open = true; });
+  await page.locator('#gacha-awakening-progress').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#gacha-awakening-preview').isVisible(), false, 'locked: no partner preview');
+  assert.equal(await page.locator('#gacha-awakening-rate-note').isVisible(), false, 'locked: no reward line');
+  const visibleText = await page.evaluate(() => document.body.innerText);
+  for (const name of hiddenNames) assert.ok(!visibleText.includes(name), `locked: ${name} is not on the page`);
+  await toastsGone();
+  await page.locator('#gacha-awakening-panel').evaluate((panel) => panel.scrollIntoView({ block: 'center' }));
+  await shot('summon-awakening-locked.png');
+  await page.locator('#lite-gacha [data-lg-action="details"]').click();
+  step('locked awakening pool: details show title, bar and progress only; no expansion partner name or picture');
+
+  // 33c. A ten-draw through the second button: the old ceremony, one ten-price charge, ten pulls counted.
+  // Not the awakening pool: ten more draws there would reach its unlock threshold and start that ceremony.
+  await openSummon();
+  await choose('standard');
+  const tenPrice = await price(ten);
+  const singlePrice = await price(single);
+  const beforeTen = await summonFacts();
+  await ten.click();
+  await finishAny();
+  await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="10"]').disabled);
+  const afterTen = await summonFacts();
+  assert.equal(afterTen.stats.totalPulls - beforeTen.stats.totalPulls, 10, 'ten draws counted');
+  assert.equal(beforeTen.stardust - afterTen.stardust, tenPrice, 'charged the ten price');
+  step('ten draw: old ceremony, ten pulls counted, one ten-price charge');
+
+  // 33d. One single and one ten tap in the same tick draw only one of them.
+  const beforeMix = await summonFacts();
+  await page.evaluate(() => {
+    document.querySelector('#lite-gacha [data-lg-count="1"]').click();
+    document.querySelector('#lite-gacha [data-lg-count="10"]').click();
+  });
+  await finishAny();
+  await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="1"]').disabled);
+  await quiet();
+  const afterMix = await summonFacts();
+  const mixPulls = afterMix.stats.totalPulls - beforeMix.stats.totalPulls;
+  assert.ok(mixPulls === 1 || mixPulls === 10, `one kind of draw only: ${mixPulls}`);
+  assert.equal(beforeMix.stardust - afterMix.stardust, mixPulls === 1 ? singlePrice : tenPrice, 'charged once, at the matching price');
+  step('single and ten in the same tick: one draw, one charge');
+
+  // 33e. Draw right after a pool switch: the new pool's price, and the new pool is the stored one.
+  await openSummon();
+  await poolsOnPage();
+  const other = await page.locator('#lite-gacha [data-lg-pool]:not([aria-current])').first().getAttribute('data-lg-pool');
+  await page.locator('#lite-gacha [data-lg-action="pools"]').click();
+  await choose(other);
+  const newPrice = await price(single);
+  const beforeSwitch = await summonFacts();
+  await single.click();
+  await finishReveal();
+  await page.waitForFunction(() => !document.querySelector('#lite-gacha [data-lg-count="1"]').disabled);
+  const afterSwitch = await summonFacts();
+  assert.equal(afterSwitch.stats.selectedPoolId, other, 'the new pool is stored');
+  assert.equal(beforeSwitch.stardust - afterSwitch.stardust, newPrice, 'charged the new pool price');
+  assert.equal(afterSwitch.stats.totalPulls - beforeSwitch.stats.totalPulls, 1);
+  step('draw right after a pool switch uses the new pool');
+
+  // 34. The switch flips while the summon page stays open; both directions redraw.
+  await flipSwitch(false);
+  await page.locator('#view-gacha .identity-surface').waitFor({ state: 'visible' });
+  assert.equal(await lite.isVisible(), false, 'off: the lite summon page is gone');
+  await page.locator('#view-gacha .pool-navigation').waitFor({ state: 'visible' });
+  await flipSwitch(true);
+  await lite.waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#view-gacha .identity-surface').isVisible(), false, 'on: the old surface is hidden');
+  assert.deepEqual(await visibleSummonOld(), []);
+  step('switch flips on the open summon page: both directions redraw');
+
+  // 35. Switch off: the old summon page is back.
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === undefined);
+  await view('gacha');
+  await page.locator('#view-gacha .summon-sanctuary').waitFor({ state: 'visible' });
+  assert.equal(await lite.isVisible(), false);
+  assert.ok(await page.locator('#view-gacha [data-identity-action="summon"]').isVisible(), 'the old summon button is back');
+  await view('settings');
+  await page.locator('label[for="lite-home-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  step('switch off restores the old summon page');
+
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);
