@@ -57,6 +57,11 @@ try {
     assert.ok(paid > 0, `status reports a stardust reward: 「${text}」`);
     assert.equal(await wallet() - walletBefore, paid, 'wallet grew by one reward');
   };
+  // Since V3.23.0 the lite settings page keeps 易讀模式 behind 「進階」; open it before reaching for that switch.
+  const openAdvanced = async () => {
+    const row = page.locator('#lite-settings-advanced [data-ls-action="advanced"]');
+    if (await row.isVisible() && await row.getAttribute('aria-expanded') === 'false') await row.click();
+  };
   // Lets any queued write or late achievement check land before a "nothing more happened" assertion.
   const quiet = () => page.waitForTimeout(1500);
 
@@ -269,6 +274,7 @@ try {
 
   // 9. Senior mode wins.
   await view('settings');
+  await openAdvanced();
   await page.locator('label[for="reading-mode-toggle"]').click();
   await page.waitForFunction(() => document.body.dataset.readingMode === 'senior' && !document.getElementById('reading-mode-toggle').disabled);
   assert.equal(await page.locator('#lite-home-toggle').isDisabled(), true, 'lite toggle disabled in senior mode');
@@ -386,8 +392,10 @@ try {
       await page.locator('.dream-debut-overlay').waitFor({ state: 'hidden' });
     }
   }
-  // Entered from 更多, the same back button keeps going to 更多.
-  await page.locator('#view-more [data-goto="workshop"]').click();
+  // Entered from 更多, the same back button keeps going to 更多. Since V3.23.0 the lite 更多 hides its 工坊 row,
+  // so the switch from 更多 goes through switchView (other entries such as teaching targets still land there).
+  assert.equal(await page.locator('#view-more [data-goto="workshop"]').isVisible(), false, 'lite 更多 hides 工坊');
+  await view('workshop');
   await page.locator('#view-workshop.active').waitFor();
   await page.locator('#view-workshop .page-back-btn').click();
   await page.locator('#view-more.active').waitFor();
@@ -468,6 +476,7 @@ try {
   await navTo('partner');
   await page.locator('#view-partner.active').waitFor();
   await view('settings');
+  await openAdvanced();
   await page.locator('label[for="reading-mode-toggle"]').click();
   await page.waitForFunction(() => document.body.dataset.readingMode === 'senior' && !document.getElementById('reading-mode-toggle').disabled);
   const seniorNav = await visibleNav();
@@ -1197,6 +1206,122 @@ try {
   await page.locator('label[for="lite-home-toggle"]').click();
   await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
   step('switch off restores the old expedition page');
+
+  /* ---------- V3.23.0 更多 and 設定 (docs/lite-rest-spec.md B) ---------- */
+  // Visible elements in screen order (CSS order moves them, so DOM order is not enough).
+  const shown = (selector, read) => page.evaluate(([css, how]) => [...document.querySelectorAll(css)]
+    .filter((el) => el.getClientRects().length > 0)
+    .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)
+    .map((el) => (how === 'text' ? el.textContent.trim() : el.className.split(' ').find((name) => name.startsWith('settings-')) || el.id || el.className)), [selector, read]);
+  const MORE_ROWS = ['習慣', '每日祝福與冒險任務', '信箱', '星辰賭場', '冒險手冊', '每週回顧', '設定', '使用教學', '意見與問題回報', '分享 QuestNote'];
+  const FIRST_LAYER = ['settings-lite-home', 'settings-font-size', 'settings-reminders', 'settings-backup', 'lite-settings-advanced'];
+  const settingsSections = () => shown('#view-settings > :is(section, #lite-settings-advanced)');
+  const advanced = page.locator('#lite-settings-advanced [data-ls-action="advanced"]');
+
+  // 42. 更多: two text groups, no emoji, descriptions or badges; 成就 and 工坊 hidden; 48px rows.
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await navTo('partner');
+  await page.locator('#view-partner [data-lh-go="more"]').click();
+  await page.locator('#view-more.active').waitFor();
+  assert.deepEqual(await shown('#view-more .more-group', 'text'), ['日常', '其他']);
+  assert.deepEqual(await shown('#view-more .more-menu-label', 'text'), MORE_ROWS, 'rows in the two groups');
+  const groupTops = await page.locator('#view-more .more-group').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  const weeklyTop = await page.locator('#view-more [data-goto="weekly-review"]').evaluate((el) => el.getBoundingClientRect().top);
+  // 每週回顧 follows 冒險手冊 in the DOM, so it stays in 其他 to keep screen and reading order the same.
+  assert.ok(groupTops[1] < weeklyTop, '每週回顧 sits in 其他');
+  for (const hidden of ['.more-menu-icon', '.more-menu-desc', '.more-menu-badge', '[data-goto="achievements"]', '[data-goto="workshop"]', '.more-support > summary', '.more-version-section']) {
+    assert.equal(await page.locator(`#view-more ${hidden}`).evaluateAll((els) => els.filter((el) => el.getClientRects().length).length), 0, `更多: ${hidden} hidden`);
+  }
+  assert.equal(await page.locator('#view-more').evaluate((el) => /\p{Extended_Pictographic}/u.test(el.innerText)), false, '更多: no emoji');
+  const moreHeights = await page.locator('#view-more .more-menu-item').evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect().height));
+  // Sub-pixel layout can report 47.99998 for a 48px row.
+  assert.ok(moreHeights.length === MORE_ROWS.length && moreHeights.every((height) => height >= 47.9), `rows at least 48px: ${moreHeights}`);
+  for (const { selector, ratio } of await lowestContrast(['#view-more .more-menu-label', '#view-more .more-group'])) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, '更多 390: no horizontal overflow');
+  await toastsGone();
+  await shot('more-lite-groups.png');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, '更多 320: no horizontal overflow');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#view-more .more-menu-item[data-goto="guide"]').click();
+  await page.locator('#view-guide.active').waitFor();
+  await view('more');
+  await flipSwitch(false);
+  assert.equal(await page.locator('#view-more .more-support').evaluate((el) => el.open), false, 'off: 教學與支援 folded again');
+  assert.equal(await page.locator('#view-more [data-goto="achievements"]').isVisible(), true, 'off: 成就 is back');
+  assert.ok(await page.locator('#view-more .more-menu-desc').first().isVisible(), 'off: descriptions are back');
+  assert.equal(await page.locator('#view-more .more-group').evaluateAll((els) => els.filter((el) => el.getClientRects().length).length), 0, 'off: no group headings');
+  await flipSwitch(true);
+  assert.deepEqual(await shown('#view-more .more-menu-label', 'text'), MORE_ROWS, 'on again: the groups are back');
+  step('更多: two text groups, no emoji, descriptions or badges, 成就 and 工坊 hidden, 48px rows, off restores the old page');
+
+  // 43. 設定: the four first-layer sections without frames, 「進階」 folded; font size works from the first layer.
+  await page.locator('#view-more .more-menu-item[data-goto="settings"]').click();
+  await page.locator('#view-settings.active').waitFor();
+  assert.deepEqual(await settingsSections(), FIRST_LAYER, 'first layer only, in order');
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#view-settings .page-subtitle').isVisible(), false);
+  assert.equal(await page.locator('#view-settings .settings-backup').evaluate((el) => getComputedStyle(el).boxShadow === 'none' && getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)'), true, 'no card frame');
+  assert.ok((await advanced.boundingBox()).height >= 44, '進階 is a 44px target');
+  for (const { selector, ratio } of await lowestContrast(['#view-settings .section-title', '#view-settings .ls-advanced-name'])) assert.ok(ratio >= 4.5, `dark ${selector} contrast ${ratio.toFixed(2)}`);
+  assert.ok(await overflow() <= 0, '設定 390: no horizontal overflow');
+  await toastsGone();
+  await shot('settings-dark.png');
+  await setTheme('sweet');
+  await page.waitForFunction(() => document.body.dataset.theme === 'sweet' || document.documentElement.dataset.theme === 'sweet');
+  await settle();
+  for (const { selector, ratio } of await lowestContrast(['#view-settings .section-title', '#view-settings .ls-advanced-name'])) assert.ok(ratio >= 4.5, `light ${selector} contrast ${ratio.toFixed(2)}`);
+  await toastsGone();
+  await shot('settings-light.png');
+  await setTheme('default');
+  await page.waitForFunction(() => document.body.dataset.theme === 'default' || document.documentElement.dataset.theme === 'default');
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await overflow() <= 0, '設定 320: no horizontal overflow');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#font-size-picker label', { has: page.locator('input[value="large"]') }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.fontSize === 'large');
+  assert.equal(await page.evaluate(async () => (await (await import('/src/preferencesService.js')).getUserPreferences()).fontSize), 'large', 'stored');
+  await page.locator('#font-size-picker label', { has: page.locator('input[value="standard"]') }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.fontSize === 'standard');
+  step('設定: four first-layer sections without frames, 進階 folded, readable in dark and light, font size works');
+
+  // 44. 「進階」 shows the other sections in their old order; reading mode switches the lite home off and the page back.
+  await advanced.click();
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'true');
+  const opened = await settingsSections();
+  assert.deepEqual(opened.slice(0, FIRST_LAYER.length), FIRST_LAYER, 'first layer stays on top');
+  assert.deepEqual(opened.slice(FIRST_LAYER.length).filter((name) => name !== 'dev-tools-section'),
+    ['settings-reading-mode', 'settings-theme', 'card', 'settings-stats', 'settings-version', 'settings-danger'], 'the rest in the old order');
+  assert.equal(await page.locator('#lite-settings-advanced [data-ls="live"]').textContent(), '已展開進階設定');
+  assert.ok(await overflow() <= 0, '進階: no horizontal overflow');
+  await advanced.evaluate((row) => row.scrollIntoView({ block: 'start' }));
+  await toastsGone();
+  await shot('settings-advanced.png');
+  await page.locator('label[for="reading-mode-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.readingMode === 'senior' && !document.getElementById('reading-mode-toggle').disabled);
+  assert.equal(await page.evaluate(() => document.body.dataset.liteHome), undefined, 'reading mode turns the lite home off');
+  const seniorSections = await settingsSections();
+  assert.equal(seniorSections[0], 'settings-reading-mode', `the old order is back: ${seniorSections}`);
+  assert.ok(!seniorSections.includes('lite-settings-advanced'), 'no 進階 row');
+  await page.locator('label[for="reading-mode-toggle"]').click();
+  await page.waitForFunction(() => document.body.dataset.readingMode === 'normal' && !document.getElementById('reading-mode-toggle').disabled);
+  await page.waitForFunction(() => document.body.dataset.liteHome === 'on');
+  assert.deepEqual(await settingsSections(), FIRST_LAYER, 'on again: folded');
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
+  step('進階: the other sections in the old order; reading mode restores the old page and folds 進階 on return');
+
+  // 45. The switch flips while 設定 stays open; both directions redraw.
+  await advanced.click();
+  await flipSwitch(false);
+  const offSections = await settingsSections();
+  assert.equal(offSections[0], 'settings-reading-mode', `off: the old order: ${offSections}`);
+  assert.ok(offSections.includes('settings-danger') && !offSections.includes('lite-settings-advanced'));
+  assert.equal(await page.locator('#view-settings .page-subtitle').isVisible(), true, 'off: the subtitle is back');
+  await flipSwitch(true);
+  assert.deepEqual(await settingsSections(), FIRST_LAYER, 'on: folded again');
+  assert.equal(await advanced.getAttribute('aria-expanded'), 'false');
+  step('switch flips on the open settings page: both directions redraw');
 
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);

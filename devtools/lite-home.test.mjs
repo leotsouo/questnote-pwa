@@ -817,10 +817,61 @@ test('source guard: expeditionView only adds the redraw hook; the old timer and 
   assert.match(uiSource, /connectLiteExpeditionView\(\{ state, switchView \}\);/);
 });
 
-test('version and precache include the expedition view', () => {
-  assert.equal(APP_VERSION, '3.22.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3220-lite-expedition');
+test('precache includes the expedition view', () => {
   assert.ok(readRoot('service-worker.js').includes("'src/ui/liteExpeditionView.js',"));
-  assert.ok(readRoot('service-worker.js').includes('V3.22.0'));
   assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteExpeditionView.js',"));
+});
+
+/* ---------- V3.23.0 更多 and 設定 (spec: docs/lite-rest-spec.md B) ---------- */
+
+const moreLite = readRoot('src/ui/liteMoreView.js');
+
+test('source guard: the more view never imports, never writes, and only toggles open states', () => {
+  assert.ok(!/^import /m.test(moreLite), 'no imports at all (so no ui.js and no service)');
+  const code = moreLite.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  assert.ok(!/\b(?:localStorage|sessionStorage|indexedDB|dbPut|STORES\.)|(?<!\.)\bset[A-Z]\w*\(/.test(code), 'no writes or storage');
+  const sync = functionSource(moreLite, 'syncLiteMore');
+  assertInOrder(sync, ['if (lmUi.modeOn === on) return;', 'lmUi.advancedOpen = false;', 'renderAdvanced();', 'support.open = true;', 'support.open = lmUi.supportWasOpen;']);
+  assert.match(functionSource(moreLite, 'connectLiteMoreView'), /attributeFilter: \['data-lite-home'\]/, 'a switch flip resets 「進階」 on the open page');
+  assert.match(uiSource, /\n {2}connectLiteMoreView\(\);\n/);
+});
+
+test('source guard: 更多 groups are lite-only markup; old rows keep their place', () => {
+  const start = indexHtml.indexOf('<main id="view-more"');
+  const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+  assert.match(main, /<h2 class="more-group lite-only" data-more-group="daily">日常<\/h2>\s*<button class="more-menu-item" data-goto="habits"/);
+  assert.match(main, /<h2 class="more-group lite-only" data-more-group="other">其他<\/h2>\s*<button class="more-menu-item normal-only" data-goto="handbook"/);
+  for (const needle of ['data-goto="achievements"', 'data-goto="workshop"', 'data-goto="guide"', 'data-feedback-open', 'data-goto="share"', 'more-version-section']) {
+    assert.equal(main.split(needle).length, 2, `${needle} exists exactly once`);
+  }
+  const css = readRoot('src/lite-home.css');
+  for (const rule of [
+    'body[data-lite-home="on"] #app #view-more .more-menu > :is([data-goto="achievements"], [data-goto="workshop"]) { display: none !important; }',
+    'body[data-lite-home="on"] #app #view-more :is(.more-menu-icon, .more-menu-desc, .more-support > summary, .more-version-section) { display: none !important; }',
+    'body[data-lite-home="on"] .more-menu-badge,',
+  ]) assert.ok(css.includes(rule), rule);
+});
+
+test('source guard: 設定 first layer and 「進階」 are CSS over the old sections', () => {
+  const start = indexHtml.indexOf('<main id="view-settings"');
+  const main = indexHtml.slice(start, indexHtml.indexOf('</main>', start));
+  assert.match(main, /<div class="ls-advanced lite-only" id="lite-settings-advanced">\s*<button type="button" class="ls-advanced-row" data-ls-action="advanced" aria-expanded="false">/);
+  assert.match(main, /<p class="lh-sr" data-ls="live" aria-live="polite"><\/p>/);
+  assert.ok(!/data-action=/.test(main.slice(main.indexOf('id="lite-settings-advanced"'), main.indexOf('</div>', main.indexOf('id="lite-settings-advanced"')))), 'no shared data-action');
+  assert.ok(main.indexOf('settings-backup') < main.indexOf('lite-settings-advanced'), 'the row follows 備份 in the DOM, so the tab order matches when folded');
+  const css = readRoot('src/lite-home.css');
+  const orders = ['.page-header { order: 0; }', '.settings-lite-home { order: 1; }', '.settings-font-size { order: 2; }', '.settings-reminders { order: 3; }',
+    '.settings-backup { order: 4; }', '#lite-settings-advanced { order: 5; }'];
+  for (const rule of orders) assert.ok(css.includes(`body[data-lite-home="on"] #app #view-settings > ${rule}`), rule);
+  assert.ok(css.includes('body[data-lite-home="on"] #app #view-settings:not(.is-advanced-open) > :not(.page-header, .settings-lite-home, .settings-font-size, .settings-reminders, .settings-backup, #lite-settings-advanced) { display: none !important; }'));
+  const settingsView = functionSource(readRoot('src/ui/settingsView.js'), 'renderSettingsView');
+  assertInOrder(settingsView, ['const localDevOn = isAuthorLocalDevMode();', 'devSection.hidden = false;', 'devSection.remove();']);
+});
+
+test('version and precache include the more view', () => {
+  assert.equal(APP_VERSION, '3.23.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3230-lite-more');
+  assert.ok(readRoot('service-worker.js').includes("'src/ui/liteMoreView.js',"));
+  assert.ok(readRoot('service-worker.js').includes('V3.23.0'));
+  assert.ok(readRoot('src/uiSourceParts.js').includes("'src/ui/liteMoreView.js',"));
 });
