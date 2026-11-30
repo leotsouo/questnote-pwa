@@ -10,7 +10,7 @@ import {
   matchesCollectionQuery, groupCollection, collectionMilestoneLine, petSeriesKey,
   summonPityLine, summonButtons, summonPoolRows,
   expeditionRemainingText, expeditionTeamLine, expeditionAreaWord,
-  LITE_ACHIEVEMENT_FILTERS, achievementRows, workshopCraftRows, workshopMaterialsText,
+  LITE_ACHIEVEMENT_FILTERS, achievementRows, workshopCraftRows, workshopMaterialsText, liteTargetSelectors,
 } from '../src/liteHomeCore.js';
 import { APP_VERSION, CACHE_NAME } from '../src/version.js';
 
@@ -988,11 +988,45 @@ test('source guard: the old workshop and achievements views only add the redraw 
 });
 
 test('version and precache include the workshop and achievements views', () => {
-  assert.equal(APP_VERSION, '3.24.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3240-lite-workshop');
-  assert.ok(readRoot('service-worker.js').includes('V3.24.0'));
+  assert.equal(APP_VERSION, '3.25.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3250-lite-lessons');
+  assert.ok(readRoot('service-worker.js').includes('V3.25.0'));
   for (const file of ['src/ui/liteWorkshopView.js', 'src/ui/liteAchievementsView.js']) {
     assert.ok(readRoot('service-worker.js').includes(`'${file}',`), `${file} in PRECACHE_URLS`);
     assert.ok(readRoot('src/uiSourceParts.js').includes(`'${file}',`), `${file} in uiSourceParts`);
+  }
+});
+
+test('liteTargetSelectors: old selector and screen name to lite selectors, always ending at the lite container', () => {
+  assert.deepEqual(liteTargetSelectors('#twilight-home', 'tasks'), ['#lite-home']);
+  assert.deepEqual(liteTargetSelectors('[data-action="companion-pet"]', 'tasks'), ['#lite-home']);
+  assert.deepEqual(liteTargetSelectors('#collection-filters', 'collection'), ['#lite-collection .lc-body']);
+  assert.deepEqual(liteTargetSelectors('#expedition-areas', 'expedition'), ['#lite-expedition']);
+  assert.deepEqual(liteTargetSelectors('[data-identity-action="invitation"]', 'gacha'), ['#lite-gacha']);
+  assert.deepEqual(liteTargetSelectors('#workshop-content', 'workshop'), ['#lite-workshop'], 'the 材料 and 送禮 lessons frame the whole lite workshop');
+  assert.deepEqual(liteTargetSelectors('[data-action="craft-item"][data-item-id="item_small_spirit_food"][data-qty="1"]', 'workshop'),
+    ['#lite-workshop [data-lw-craft="item_small_spirit_food"]', '#lite-workshop'], 'a recipe lesson frames that recipe row first');
+  assert.deepEqual(liteTargetSelectors('', 'achievements'), ['#lite-achievements']);
+  assert.deepEqual(liteTargetSelectors(undefined, 'settings'), [], 'a screen without a lite page maps to nothing');
+});
+
+test('source guard: lessons only fall back to the lite page when it is on and the old target has no layout', () => {
+  const controller = readRoot('src/onboardingController.js');
+  const target = functionSource(controller, 'targetForStep');
+  assertInOrder(target, ['plainTargetForStep()', 'getClientRects().length > 0', "dataset.liteHome !== 'on'", 'return found;', 'liteTargetSelectors(']);
+  assert.ok(!/liteHomeView/.test(controller), 'no import of the lite home view (it imports this controller)');
+  const plain = functionSource(controller, 'plainTargetForStep');
+  assert.match(plain, /document\.querySelector\(lesson\.selector\)/, 'the old lookup is kept as it was');
+});
+
+test('source guard: the lite workshop and achievements pages remember the old value and restore it when switched off', () => {
+  for (const [file, store, restore, force] of [
+    ['src/ui/liteWorkshopView.js', 'origTab', 'restoreOldTab', 'renderLiteWorkshop'],
+    ['src/ui/liteAchievementsView.js', 'origFilter', 'restoreOldFilter', 'renderLiteAchievements'],
+  ]) {
+    const source = readRoot(file);
+    assert.match(functionSource(source, force), new RegExp(`${store} \\?\\?= get`), `${file} records the value before it moves it`);
+    assertInOrder(functionSource(source, restore), [`${store} = null`, restore === 'restoreOldTab' ? 'handleWorkshopTabClick' : 'setAchievementFilter(']);
+    assert.match(functionSource(source, 'bindModeWatch'), new RegExp(`!isLiteHomeActive\\(\\)\\) ${restore}\\(\\)`), `${file} restores from the mode watch`);
   }
 });

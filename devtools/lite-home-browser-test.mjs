@@ -1504,6 +1504,63 @@ try {
   assert.deepEqual(await visibleOld('workshop', 'lite-workshop'), []);
   step('switch flips on the open workshop and achievements pages: both directions redraw');
 
+  /* ---------- V3.25.0 lessons and old-page state (docs/lite-followup-spec.md A) ---------- */
+  // A2: the old workshop tab and achievements filter come back when the lite pages are switched off.
+  await flipSwitch(false);
+  await view('workshop');
+  await page.locator('#workshop-tabs [data-workshop-tab="materials"]').click();
+  await flipSwitch(true);
+  await liteWs.waitFor({ state: 'visible' });
+  await liteWs.locator('[data-lw-tab="gift"]').click();
+  await page.waitForFunction(() => document.querySelector('#lite-workshop [data-lw-tab="gift"]')?.getAttribute('aria-pressed') === 'true');
+  await flipSwitch(false);
+  await page.waitForFunction(() => document.querySelector('#workshop-tabs [data-workshop-tab="materials"]')?.classList.contains('active'));
+  assert.equal(await page.locator('#workshop-tabs [data-workshop-tab="materials"]').getAttribute('aria-selected'), 'true', 'the old workshop is back on 材料');
+  await flipSwitch(true);
+  await view('achievements');
+  await flipSwitch(false);
+  await page.locator('#achievement-filters [data-ach-filter="task"]').click();
+  await flipSwitch(true);
+  await liteAch.waitFor({ state: 'visible' });
+  assert.equal(await liteAch.locator('[data-la-filter="all"]').getAttribute('aria-pressed'), 'true');
+  await view('tasks');
+  await flipSwitch(false);
+  await page.waitForFunction(() => document.querySelector('#achievement-filters [data-ach-filter="task"]')?.classList.contains('active'));
+  assert.equal(await page.locator('#achievement-filters [data-ach-filter="all"]').evaluate((el) => el.classList.contains('active')), false, 'the old filter is back on 任務, even from another screen');
+  await page.evaluate(async () => (await import('/src/ui/achievementsView.js')).setAchievementFilter('all'));
+  await flipSwitch(true);
+  step('A2: switching off restores the old workshop tab and achievements filter');
+
+  // A1: every lesson step frames something visible and on the current screen while the lite pages are on.
+  const lessons = await page.evaluate(async () => (await import('/src/onboardingLessons.js')).LESSONS.map((lesson) => ({ id: lesson.id, steps: lesson.steps.length })));
+  for (const lesson of lessons) {
+    await view('guide');
+    await page.locator(`#guide-chapters [data-onboarding-action="lesson:${lesson.id}"]`).click();
+    for (let index = 0; index < lesson.steps; index += 1) {
+      await page.waitForFunction(() => document.querySelector('.onboarding-target'), null, { timeout: 5000 }).catch(() => {});
+      await settle();
+      const framed = await page.evaluate(() => {
+        const el = document.querySelector('.onboarding-target');
+        return { found: Boolean(el), rects: el?.getClientRects().length || 0, view: document.querySelector('.view.active')?.id, inside: Boolean(el?.closest('.view.active, dialog[open], .modal-overlay.open, #expedition-dispatch-modal')) };
+      });
+      assert.ok(framed.found && framed.rects > 0 && framed.inside, `${lesson.id} step ${index + 1} frames a visible element: ${JSON.stringify(framed)}`);
+      const coach = await page.evaluate(() => {
+        const next = document.querySelector('[data-onboarding-action="lesson-next"]');
+        const chain = [];
+        for (let el = next; el && el !== document.body; el = el.parentElement) chain.push(`${el.tagName.toLowerCase()}#${el.id}.${el.className}:${getComputedStyle(el).display}:${el.hidden}`);
+        return { rects: next?.getClientRects().length || 0, chain };
+      });
+      assert.ok(coach.rects > 0, `${lesson.id} step ${index + 1} keeps the coach visible: ${JSON.stringify(coach)}`);
+      await page.locator('[data-onboarding-action="lesson-next"]').click();
+      await settle();
+    }
+    await page.locator('[data-onboarding-action="lesson-close"]').click().catch(() => {});
+    // A lesson can leave the pet detail open; close it so the next lesson can be started.
+    if (await page.locator('#modal-overlay.open').count()) await page.locator('#modal-close').click();
+    await settle();
+  }
+  step('A1: every lesson step frames a visible element while the lite pages are on');
+
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);
