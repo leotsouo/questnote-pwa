@@ -1561,6 +1561,82 @@ try {
   }
   step('A1: every lesson step frames a visible element while the lite pages are on');
 
+  /* ---------- V3.26.0 sub pages (docs/lite-followup-spec.md B) ---------- */
+  // Every screen the lite pages leave in the old look, once dark and once light: sub-<name>-dark.png / -light.png.
+  // Collected over every screen and asserted once at the end, so one run lists all of them.
+  const subProblems = [];
+  const subChecks = async (name, container) => {
+    if ((await overflow()) > 0) subProblems.push(`${name}: horizontal overflow at 390`);
+    const facts = await page.evaluate((selector) => {
+      const root = document.querySelector(selector);
+      if (!root) return { missing: true };
+      const small = [...root.querySelectorAll('button, summary, select, textarea, input:not([type="checkbox"]), a.share-link')]
+        .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+        .map((el) => ({ label: `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]}`, height: el.getBoundingClientRect().height }))
+        .filter((item) => item.height < 43.9);
+      return { shadow: getComputedStyle(root).boxShadow, small };
+    }, container);
+    if (facts.missing) subProblems.push(`${name}: container ${container} not found`);
+    else {
+      if (facts.shadow !== 'none') subProblems.push(`${name}: box-shadow ${facts.shadow}`);
+      for (const item of facts.small) subProblems.push(`${name}: ${item.label} is ${item.height.toFixed(1)}px high`);
+    }
+  };
+  const subShots = async (name, container) => {
+    await darkTheme();
+    await toastsGone();
+    await shot(`sub-${name}-dark.png`);
+    await subChecks(name, container);
+    if (container.startsWith('#view-')) {
+      await page.setViewportSize({ width: 320, height: 700 });
+      if ((await overflow()) > 0) subProblems.push(`${name}: horizontal overflow at 320`);
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    await lightTheme();
+    await toastsGone();
+    await shot(`sub-${name}-light.png`);
+    await darkTheme();
+  };
+  await page.evaluate(async () => {
+    if (!window.__questNoteOnboardingTest) throw Error('No database guard: refusing to seed');
+    await (await import('/src/rewardService.js')).addAdventureEnergy(5);
+  });
+  await reloadLite();
+  await openExpedition();
+  await mist.click();
+  await dispatch.waitFor({ state: 'visible' });
+  await subShots('dispatch', '#expedition-dispatch-modal .expedition-dispatch-modal__content');
+  await page.locator('#expedition-dispatch-modal [data-action="dispatch-select-pet"]:not([disabled])').first().click();
+  await page.locator('#expedition-dispatch-modal [data-action="dispatch-confirm"]:not([disabled])').click();
+  await dispatch.waitFor({ state: 'detached' });
+  await page.evaluate(async () => (await import('/src/expeditionService.js')).forceCompleteActiveExpedition());
+  await reloadLite();
+  await openExpedition();
+  await claimButton.waitFor({ state: 'visible' });
+  await claimButton.click();
+  await page.locator('#expedition-reward-close').waitFor({ state: 'visible' });
+  await subShots('report', '#modal-overlay .modal');
+  await page.locator('#expedition-reward-close').click();
+  await page.waitForFunction(() => !document.querySelector('#modal-overlay.open'));
+  for (const [name, target] of [['handbook', 'handbook'], ['weekly', 'weekly-review'], ['guide', 'guide'], ['feedback', 'feedback'], ['share', 'share'], ['habits', 'habits']]) {
+    await view(target);
+    await page.locator(`#view-${target}.active`).waitFor();
+    await subShots(name, `#view-${target}`);
+  }
+  await view('more');
+  await page.locator('#view-more [data-lite-row="mailbox"]').click();
+  await page.locator('#global-mailbox-modal.open').waitFor();
+  await subShots('mailbox', '.global-mailbox-modal__sheet');
+  await page.evaluate(async () => (await import('/src/ui.js')).closeGlobalMailbox());
+  await page.waitForFunction(() => !document.querySelector('#global-mailbox-modal.open'));
+  await page.evaluate(async () => (await import('/src/ui/modalHost.js')).openConfirmModal('刪除這個習慣？', '刪除後不能復原。', () => {}, { danger: true, confirmLabel: '刪除' }));
+  await page.locator('#modal-overlay.open #confirm-ok').waitFor();
+  await subShots('confirm', '#modal-overlay .modal');
+  await page.locator('#confirm-cancel').click();
+  await page.waitForFunction(() => !document.querySelector('#modal-overlay.open'));
+  assert.deepEqual(subProblems, [], 'sub pages: no overflow, 44px targets, no shadow');
+  step('sub pages: dispatch, report, handbook, weekly, guide, feedback, share, habits, mailbox, confirm in dark and light');
+
   // 18. No errors.
   const errors = await page.evaluate(() => window.__questNoteOnboardingTest.errors);
   assert.deepEqual(errors, []);

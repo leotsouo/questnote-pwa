@@ -402,7 +402,21 @@ test('version, precache and stylesheet registration', () => {
   for (const file of ['src/lite-home.css', 'src/liteHome.js', 'src/liteHomeCore.js', 'src/ui/liteHomeView.js', 'src/ui/litePartnerView.js']) {
     assert.ok(worker.includes(`'${file}',`), `${file} missing from PRECACHE_URLS`);
   }
-  assert.match(indexHtml, /<link rel="stylesheet" href="src\/lite-home\.css">\s*<link rel="stylesheet" href="src\/seniorMode\.css">/);
+  assert.match(indexHtml, /<link rel="stylesheet" href="src\/lite-home\.css">\s*<link rel="stylesheet" href="src\/lite-subpages\.css">\s*<link rel="stylesheet" href="src\/seniorMode\.css">/);
+});
+
+test('source guard: lite-subpages.css is scoped to the switched-on body and brings no color codes of its own', () => {
+  const css = readRoot('src/lite-subpages.css');
+  const selectors = cssSelectors(css);
+  assert.ok(selectors.length > 40, `parsed ${selectors.length} selectors`);
+  assert.deepEqual(selectors.filter((selector) => !selector.startsWith('body[data-lite-home="on"]')), []);
+  const code = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(code.match(/#[0-9a-fA-F]{3,8}\b(?![\w-])|\brgba?\(|\bhsla?\(/g) || [], [], 'only the --lh-* variables give color');
+  assert.ok(!/box-shadow:\s*(?!none)\S/.test(code), 'no shadows');
+  assert.ok(!/(?:linear|radial|conic)-gradient/.test(code), 'no gradients');
+  const worker = readRoot('service-worker.js');
+  assert.ok(worker.includes("'src/lite-subpages.css',"), 'precached');
+  assert.match(indexHtml, /<link rel="stylesheet" href="src\/lite-home\.css">\s*<link rel="stylesheet" href="src\/lite-subpages\.css">\s*<link rel="stylesheet" href="src\/seniorMode\.css">/);
 });
 
 /* ---------- V3.19.0 partner page and two entries (spec: docs/lite-partner-spec.md) ---------- */
@@ -988,9 +1002,9 @@ test('source guard: the old workshop and achievements views only add the redraw 
 });
 
 test('version and precache include the workshop and achievements views', () => {
-  assert.equal(APP_VERSION, '3.25.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3250-lite-lessons');
-  assert.ok(readRoot('service-worker.js').includes('V3.25.0'));
+  assert.equal(APP_VERSION, '3.26.0');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3260-lite-subpages');
+  assert.ok(readRoot('service-worker.js').includes('V3.26.0'));
   for (const file of ['src/ui/liteWorkshopView.js', 'src/ui/liteAchievementsView.js']) {
     assert.ok(readRoot('service-worker.js').includes(`'${file}',`), `${file} in PRECACHE_URLS`);
     assert.ok(readRoot('src/uiSourceParts.js').includes(`'${file}',`), `${file} in uiSourceParts`);

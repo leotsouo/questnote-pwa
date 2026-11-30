@@ -403,7 +403,7 @@ function growthHost() {
   const petDetail = modal?.querySelector('.pet-detail');
   // The lite pages hide the identity surface; a coach mounted inside it would be invisible.
   const surface = view?.querySelector('.identity-surface');
-  return petDetail || modal || (surface?.getClientRects().length ? surface : view);
+  return petDetail || modal || (document.body.dataset.liteHome === 'on' && !surface?.getClientRects().length ? view : surface || view);
 }
 
 function mountGrowthCoach(growth) {
