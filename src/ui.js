@@ -61,9 +61,6 @@ import {
 } from './achievementService.js';
 import { isDevMode, isAuthorLocalDevMode } from './devService.js';
 import {
-  playPoolDebutPresentation,
-} from './themedSummonController.js';
-import {
   escapeHtml,
 } from './uiHelpers.js';
 import {
@@ -209,6 +206,17 @@ import {
   trackUserActivity,
 } from './ui/companionView.js';
 import { connectTaskFormView, openTaskForm } from './ui/taskFormView.js';
+import { connectQuickVoiceView, openQuickVoice } from './ui/quickVoiceView.js';
+import { connectLiteCollectionView, liteCollectionModeChanged, renderLiteCollection } from './ui/liteCollectionView.js';
+import { connectLiteAchievementsView, renderLiteAchievements } from './ui/liteAchievementsView.js';
+import { connectLiteExpeditionView, renderLiteExpedition } from './ui/liteExpeditionView.js';
+import { connectLiteGachaView, renderLiteGacha } from './ui/liteGachaView.js';
+import { connectLiteMoreView } from './ui/liteMoreView.js';
+import { connectLiteWorkshopView, renderLiteWorkshop } from './ui/liteWorkshopView.js';
+import { connectLiteHomeView, applyLiteHomeToDocument, isLiteHomeActive, liteNotify, renderLiteHomeSetting } from './ui/liteHomeView.js';
+import {
+  connectLitePartnerView, bindLitePartner, clearDailyPeek, isDailyPeekOpen, liteNavItem, openDailyPeek, renderLitePartner, syncPartnerBack,
+} from './ui/litePartnerView.js';
 import {
   connectTaskListView,
   taskListUi,
@@ -233,7 +241,7 @@ import {
 
 export { openModal, closeModal, openPetImageViewer, openPetImageViewerBySrc, closePetImageViewer, petImageHtml };
 
-export { openTaskForm };
+export { openTaskForm, openQuickVoice };
 
 export { updateGachaAffordability };
 
@@ -417,6 +425,11 @@ function openNicknameModal(petId) {
 export function showToast(message, type = 'info', duration = 2800) {
   seniorFeedback(message, type);
   if (isSeniorMode()) return;
+  // On the lite home the status line replaces toasts; other views and open modals keep the toast.
+  if (isLiteHomeActive() && getCurrentViewName() === 'tasks' && !isDailyPeekOpen() && !isModalOpen()) {
+    liteNotify(message, type, duration);
+    return;
+  }
   const container = document.getElementById('toast-container');
   if (!container) return;
 
@@ -454,15 +467,24 @@ function connectViewModules() {
   connectModalHost({ petDisplayName, petOriginalName, showToast, state });
   connectTaskListView({ PRIORITY_LABELS, formatDateTime, notifyBondUnlocks, onRefresh, renderAchievementStrip, renderBondHomeSection, renderHomeHub, setText, showToast, state });
   connectTaskFormView({ closeModal, dismissModal, formatCategoryLabel, isTodayTaskViewMode, onRefresh, openModal, showToast, state });
+  connectQuickVoiceView({ closeModal, onRefresh, openModal, showToast });
+  connectLiteHomeView({ handleHabitCompletion, notifyBondUnlocks, onRefresh, showBondLevelUpToast, state });
+  connectLitePartnerView({ openDailyBlessingHub, state, switchView, syncNavSelection: () => markNavFor(getCurrentViewName()) });
   connectCompanionView({ bondBadgeHtml, closeModal, isModalOpen, isTasksViewCurrent, notifyBondUnlocks, onRefresh, openModal, openPetImageViewer, openTeachingTarget, petDisplayName, petImageHtml, petOriginalNameHtml, showBondLevelUpToast, showToast, state });
   connectDailyBlessingView({ claimAllButtonHtml, closeModal, onRefresh, openModal, showToast, state, switchView });
-  connectGachaView({ RARITY_LABELS, closeModal, collectionRenderGate, encounterActions, onRefresh, openModal, openNicknameModal, petImageHtml, renderGachaDailyBlessingEntry, setText, showToast, state, switchView });
-  connectCollectionView({ BOND_NEXT_UNLOCK, BOND_UNLOCK_ITEM_LABELS, bondBadgeHtml, claimAllButtonHtml, closeModal, collectionRenderGate, encounterActions, onRefresh, openModal, openNicknameModal, openPetFeedModal, openPetImageViewer, petDisplayName, petImageHtml, petNameBlockHtml, petOriginalName, setText, showToast, state, switchView });
-  connectWorkshopView({ notifyBondUnlocks, onRefresh, petDisplayName, petImageHtml, showToast, state, switchView, trackQuest });
+  connectGachaView({ RARITY_LABELS, closeModal, collectionRenderGate, encounterActions, isLiteHomeActive, onRefresh, openModal, openNicknameModal, petImageHtml, renderGachaDailyBlessingEntry, renderLiteGacha, setText, showToast, state, switchView });
+  connectLiteGachaView({ handleGachaPoolSelectChange, handlePull, handleTenPull, state, switchView });
+  connectCollectionView({ BOND_NEXT_UNLOCK, BOND_UNLOCK_ITEM_LABELS, bondBadgeHtml, claimAllButtonHtml, closeModal, collectionRenderGate, encounterActions, isLiteHomeActive, onRefresh, openModal, openNicknameModal, openPetFeedModal, openPetImageViewer, petDisplayName, petImageHtml, petNameBlockHtml, petOriginalName, renderLiteCollection, setText, showToast, state, switchView });
+  connectLiteCollectionView({ petDisplayName, petImageHtml, renderCollectionView, state, switchView });
+  connectWorkshopView({ notifyBondUnlocks, onRefresh, petDisplayName, petImageHtml, renderLiteWorkshop, showToast, state, switchView, trackQuest });
+  connectLiteWorkshopView({ state });
   connectHabitsView({ closeModal, formatCategoryLabel, onRefresh, openModal, showToast, state });
-  connectExpeditionView({ claimAllButtonHtml, closeModal, formatDateTime, notifyBondUnlocks, onRefresh, openModal, petDisplayName, petImageHtml, petOriginalName, renderNavBadges, showToast, state, trackQuest });
-  connectSettingsView({ applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog });
-  connectAchievementsView({ claimAllButtonHtml, closeModal, getCurrentViewName, isModalOpen, onAchievementCheck, onRefresh, openModal, renderNavBadges, showToast, state });
+  connectExpeditionView({ claimAllButtonHtml, closeModal, formatDateTime, notifyBondUnlocks, onRefresh, openModal, petDisplayName, petImageHtml, petOriginalName, renderLiteExpedition, renderNavBadges, showToast, state, trackQuest });
+  connectLiteExpeditionView({ state, switchView });
+  connectLiteMoreView();
+  connectSettingsView({ applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderLiteHomeSetting, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog });
+  connectAchievementsView({ claimAllButtonHtml, closeModal, getCurrentViewName, isModalOpen, onAchievementCheck, onRefresh, openModal, renderLiteAchievements, renderNavBadges, showToast, state });
+  connectLiteAchievementsView({ claimAllButtonHtml, handleAchievementClaim, state });
   connectMailboxView({ claimAllButtonHtml, renderSharedUI, showToast, state, switchView });
   connectWeeklyReviewView({ state, switchView });
   connectHandbookView({ isAnyOverlayOpen, petImageHtml, state, switchView, uiDebugLog });
@@ -522,6 +544,8 @@ export function initUI(appState, refreshCallback, achievementCheckCallback) {
     initSeniorModeController({ getState: () => state, navigate: switchView, addTask: openTaskForm,
       mailbox: openGlobalMailbox, refreshPresentation: () => { void renderAll(); },
       today: () => { taskListUi.taskViewMode = 'today'; taskListUi.activeSmartListId = null; taskListUi.taskCategoryFilter = 'all'; switchView('tasks'); renderTasksView(); syncSeniorPresentation(); } });
+    applyLiteHomeToDocument();
+    bindLitePartner();
 
     document.getElementById('collection-filters')?.addEventListener('click', (e) => {
       const btn = e.target.closest('.filter-btn');
@@ -664,6 +688,38 @@ async function handleRewardClaimAll(kind, button) {
   }
 }
 
+/** One achievement's 領取獎勵 button: the old page's delegated click and the lite 「領取」 (which passes the old button). */
+async function handleAchievementClaim(claimBtn) {
+  const achId = claimBtn.dataset.id;
+  if (!achId || claimBtn.disabled) return;
+  claimBtn.disabled = true;
+  const result = await claimAchievementReward(achId);
+  if (result.success) {
+    await onRefresh({ renderMode: ['achievements', 'tasks'] });
+    showToast(`已領取：${result.achievement.name}`, 'success');
+    renderAchievementsView();
+  } else {
+    showToast(result.error || '領取失敗', 'error');
+    claimBtn.disabled = false;
+  }
+}
+
+/** 星辰賭場: the header button on the home and, on the lite home, its row in 更多. */
+function openStarCasino() {
+  return openDailyRace({ pets: state.allPets || [],
+    ownedIds: (state.enrichedCollection || []).filter(p => p.owned).map(p => p.id),
+    imageHtml: petImageHtml, openModal, refresh: () => onRefresh(),
+    reduceMotion: state.userPreferences?.reduceMotion ?? false });
+}
+
+/** Opens the home hub's daily blessing tab (also the lite 「每日」 screen's default tab). */
+function openDailyBlessingHub() {
+  homeHubActive = 'blessing';
+  expandDailyBlessing();
+  renderDailyBlessingSection();
+  renderHomeHub();
+}
+
 function bindDelegatedEvents() {
   document.getElementById('view-tasks')?.addEventListener('click', trackUpdateActivity(async (e) => {
     const target = e.target.closest('[data-action]');
@@ -787,7 +843,6 @@ function bindDelegatedEvents() {
       }
 
       if (isSeniorMode()) {
-        const reward = result.reward;
         seniorFeedback(isCompleting
           ? `已完成「${taskBefore.title}」。${state.companion ? '夥伴也很開心。' : '完成狀態已儲存。'}`
           : `「${taskBefore.title}」已改回未完成。已領獎勵不會重複發放。`, 'success');
@@ -873,10 +928,7 @@ function bindDelegatedEvents() {
     } else if (action === 'daily-check-in') {
       await handleDailyCheckIn();
     } else if (action === 'daily-open-race') {
-      await openDailyRace({ pets: state.allPets || [],
-        ownedIds: (state.enrichedCollection || []).filter(p => p.owned).map(p => p.id),
-        imageHtml: petImageHtml, openModal, refresh: () => onRefresh(),
-        reduceMotion: state.userPreferences?.reduceMotion ?? false });
+      await openStarCasino();
     } else if (action === 'daily-open-wheel') {
       await openDailyWheelModal();
     } else if (action === 'companion-view-image') {
@@ -924,6 +976,7 @@ function bindDelegatedEvents() {
   }));
 
   document.getElementById('btn-add-task')?.addEventListener('click', () => openTaskForm());
+  document.getElementById('btn-voice-task')?.addEventListener('click', () => openQuickVoice());
 
   document.getElementById('view-gacha')?.addEventListener('click', trackUpdateActivity(async (e) => {
     const target = e.target.closest('[data-action]');
@@ -939,6 +992,7 @@ function bindDelegatedEvents() {
         guide?.focus({ preventScroll: true });
       });
     } else if (action === 'go-home-daily-blessing') {
+      if (isLiteHomeActive()) { openDailyPeek(); return; }
       homeHubActive = 'blessing';
       expandDailyBlessing();
       switchView('tasks');
@@ -1003,8 +1057,22 @@ function bindDelegatedEvents() {
   });
 
   document.getElementById('view-more')?.addEventListener('click', (e) => {
+    // The two lite-only rows reuse the existing entries; the old home's header buttons are hidden on the lite home.
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (action === 'open-mailbox') {
+      void trackUpdateActivity(openGlobalMailbox)();
+      return;
+    }
+    if (action === 'daily-open-race') {
+      void trackUpdateActivity(openStarCasino)();
+      return;
+    }
     const item = e.target.closest('[data-goto]');
     if (!item) return;
+    if (item.hasAttribute('data-scroll-daily-blessing') && isLiteHomeActive()) {
+      openDailyPeek();
+      return;
+    }
     switchView(item.dataset.goto);
     if (item.hasAttribute('data-scroll-daily-blessing')) {
       homeHubActive = 'blessing';
@@ -1070,20 +1138,7 @@ function bindDelegatedEvents() {
     }
 
     const claimBtn = e.target.closest('[data-action="claim-achievement"]');
-    if (claimBtn) {
-      const achId = claimBtn.dataset.id;
-      if (!achId || claimBtn.disabled) return;
-      claimBtn.disabled = true;
-      const result = await claimAchievementReward(achId);
-      if (result.success) {
-        await onRefresh({ renderMode: ['achievements', 'tasks'] });
-        showToast(`已領取：${result.achievement.name}`, 'success');
-        renderAchievementsView();
-      } else {
-        showToast(result.error || '領取失敗', 'error');
-        claimBtn.disabled = false;
-      }
-    }
+    if (claimBtn) await handleAchievementClaim(claimBtn);
   }));
 
   document.getElementById('view-settings')?.addEventListener('click', trackUpdateActivity(async (e) => {
@@ -1212,19 +1267,28 @@ function bindNavigation() {
   });
 }
 
+/** Selects the bottom entry for a view: the two lite entries while the lite home is active, else the old five. */
+function markNavFor(viewName) {
+  document.querySelectorAll('.nav-item').forEach((n) => { n.classList.remove('active'); n.removeAttribute('aria-current'); });
+  const navView = liteNavItem(viewName) || (viewName === 'achievements' || viewName === 'settings' || viewName === 'habits' || viewName === 'workshop' || viewName === 'handbook' || viewName === 'weekly-review' || viewName === 'guide' || viewName === 'feedback' || viewName === 'share' ? 'more' : viewName);
+  const nav = document.querySelector(`.nav-item[data-view="${navView}"]`);
+  if (nav) { nav.classList.add('active'); nav.setAttribute('aria-current', 'page'); }
+}
+
 export function switchView(viewName) {
+  // The partner page exists only on the lite home; anywhere else it is the plain tasks view.
+  if (viewName === 'partner' && !isLiteHomeActive()) viewName = 'tasks';
+  clearDailyPeek();
+  syncPartnerBack(getCurrentViewName(), viewName);
   if (viewName === 'workshop' && !document.getElementById('view-workshop')?.classList.contains('active')) {
     clearWorkshopGiftSelection();
   }
   document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-  document.querySelectorAll('.nav-item').forEach((n) => { n.classList.remove('active'); n.removeAttribute('aria-current'); });
 
   const view = document.getElementById(`view-${viewName}`);
   window.scrollTo(0, 0);
-  const navView = viewName === 'achievements' || viewName === 'settings' || viewName === 'habits' || viewName === 'workshop' || viewName === 'handbook' || viewName === 'weekly-review' || viewName === 'guide' || viewName === 'feedback' || viewName === 'share' ? 'more' : viewName;
-  const nav = document.querySelector(`.nav-item[data-view="${navView}"]`);
   if (view) view.classList.add('active');
-  if (nav) { nav.classList.add('active'); nav.setAttribute('aria-current', 'page'); }
+  markNavFor(viewName);
   if (viewName === 'guide') {
     const awakeningGuide = document.getElementById('guide-pet-awakening');
     if (awakeningGuide) awakeningGuide.innerHTML = renderAwakeningGuide();
@@ -1262,7 +1326,11 @@ export function switchView(viewName) {
     renderHabitsView();
   }
 
-  if (viewName === 'collection') collectionRenderGate.flush(renderCollectionView);
+  if (viewName === 'collection') {
+    // The switch can flip while the gate is clean; the other renderer then has to draw the page.
+    const liteChanged = liteCollectionModeChanged();
+    if (!collectionRenderGate.flush(renderCollectionView) && liteChanged) renderCollectionView();
+  }
 
   if (viewName === 'workshop') {
     renderWorkshopView();
@@ -1284,6 +1352,10 @@ export function switchView(viewName) {
 
   if (viewName === 'more') {
     renderMoreView();
+  }
+
+  if (viewName === 'partner') {
+    renderLitePartner();
   }
 
   if (viewName === 'handbook') {
@@ -1442,6 +1514,9 @@ export function renderView(viewName) {
     case 'more':
       renderMoreView();
       break;
+    case 'partner':
+      renderLitePartner();
+      break;
     case 'handbook':
       renderHandbookView();
       break;
@@ -1522,6 +1597,7 @@ export async function renderAll() {
   applyFontSizeToDocument(state.userPreferences?.fontSize);
   applyReadingModeToDocument(state.userPreferences?.readingMode);
   applyReduceMotionClass(state.userPreferences?.reduceMotion ?? false);
+  applyLiteHomeToDocument();
   renderTasksView();
   renderGachaView();
   renderCollectionView();
@@ -1736,10 +1812,9 @@ function renderThemePickerState(activeTheme) {
 function renderNavBadges() {
   if (!state) return;
 
-  const { wallet, activeExpedition, companion, achievementSummary } = state;
+  const { activeExpedition, companion, achievementSummary } = state;
   const expeditionComplete =
     activeExpedition && isExpeditionTimeComplete(activeExpedition) && !activeExpedition.claimed;
-  const stardust = wallet?.stardust ?? 0;
   const claimable = achievementSummary?.claimable ?? 0;
   const hasUnseenTitles = achievementSummary?.hasUnseenTitles ?? false;
   const habitIncomplete = state.habitStats?.hasIncompleteToday ?? false;

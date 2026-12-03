@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0E0F11" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F6F5F1" media="(prefers-color-scheme: light)">
+  <title>QuestNote · 減法原型</title>
+  <link rel="icon" href="../../assets/icons/icon-192.png">
+  <link rel="stylesheet" href="concept.css">
+</head>
+<body>
+  <div class="app">
+    <main class="screen" id="screen" tabindex="-1"></main>
+    <footer class="dock" id="dock">
+      <div class="status" role="status" aria-live="polite">
+        <span class="status-text" id="status-text"></span>
+        <button type="button" class="status-action" id="status-action" hidden></button>
+      </div>
+      <div class="dock-slot" id="dock-slot"></div>
+      <nav class="nav" aria-label="主選單">
+        <a href="#/today" data-nav="today">今天</a>
+        <a href="#/companion" data-nav="companion">夥伴</a>
+      </nav>
+    </footer>
+  </div>
+  <script type="module" src="concept.js"></script>
+</body>
+</html>

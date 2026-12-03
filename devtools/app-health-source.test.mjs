@@ -54,6 +54,9 @@ test('every source-level App health check passes under Node', async () => {
   try { report = await runAppHealthCheck(); } finally { console.log = originalLog; }
   const sourceFailures = (report.errors || []).filter((message) => !BROWSER_ONLY.test(message));
   assert.deepEqual(sourceFailures, []);
+  // V3.19.0: the lite-only 夥伴 nav item must not count as a sixth main entry.
+  const navNotes = Object.values(report.results).filter((status) => status.includes('底部導覽項目數'));
+  assert.deepEqual(navNotes, []);
   const passed = Object.values(report.results).filter((status) => status.startsWith('ok')).length;
   assert.ok(passed >= 25, `only ${passed} checks passed`);
 });

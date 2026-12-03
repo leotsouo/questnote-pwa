@@ -29,7 +29,7 @@ QuestNote 是純靜態的瀏覽器 PWA（任務、習慣、寵物收藏、召喚
 ## 存檔與發布相容性
 
 - 不改變使用者存檔格式：IndexedDB 名稱、store、key、欄位意義、匯出備份格式。真的必須改時，要附 migration 與測試，並在 PR 標成「需你決定」。
-- 修改 runtime 程式時，同步 `src/version.js` 與 `service-worker.js` 的 cache 名稱和 precache 清單。保留已驗證的快取復原機制、release profile 隔離（preview 用 `QuestNotePreviewDB`，production 用 `QuestNoteDB`）與凍結的舊 catalog。
+- 保留已驗證的快取復原機制、release profile 隔離（preview 用 `QuestNotePreviewDB`，production 用 `QuestNoteDB`）與凍結的舊 catalog。
 - 不修改 hash 鎖定的 authoring snapshot、相容性資料（`content/release-compatibility/`）的位元組，也不做換行正規化。
 - 已發布的寵物、卡池、Lore、系列 ID 與圖片不可移除或替換；撤回卡池是停用它並保留所有紀錄。
 
@@ -40,7 +40,9 @@ QuestNote 是純靜態的瀏覽器 PWA（任務、習慣、寵物收藏、召喚
 ## 開發與測試
 
 - 需要 Node.js 24（feedback 後端測試用 `node:sqlite`）與 `npm ci`。沒有前端編譯步驟。這台電腦沒有 Python。
-- `npm test` 跑整合測試與揭示流程檢查。修改過的 JavaScript 跑 `node --check <file>`。
+- `npm test` 跑 `devtools/*.test.mjs` 全部與揭示流程檢查。git 掛鉤（`.githooks/`，`npm ci` 時自動啟用）在 commit 前跑 lint 與語法檢查、推 `dev`／`main` 前跑 `npm run check`；不用 `--no-verify`。
+- `npm run verify:browser` 依序跑 `devtools/*-browser-test.mjs` 全部（系統 Edge，約 15 分鐘），結果與截圖寫到 `.dev-backups/evidence/<日期>/browser/summary.md`；`-- --only <名稱片段>` 只跑部分。
+- 使用者用口語指某個畫面時，先查 [docs/feature-map.md](docs/feature-map.md)（用語 → 模組 → 選擇器 → 測試）。
 - catalog／圖片變更跑 `npm run pools:validate` 與 `npm run images:check`；pipeline／release 變更跑 `npm run test:pool:release`；回報功能跑 `npm run test:feedback`（瀏覽器驗收用 `npm run test:feedback:browser`，隔離的 loopback 伺服器與記憶體 SQL）。
 - 依風險選測試範圍：小改動跑相關測試；跨模組跑流程測試；核心架構、資料遷移、發布前跑完整驗證。
 - 需要實際畫面時，檢查 `devtools/` 內對應的瀏覽器測試工具並記錄實際結果。iPhone 專屬行為需要真機確認，不能用桌面瀏覽器代簽。
@@ -54,19 +56,15 @@ QuestNote 是純靜態的瀏覽器 PWA（任務、習慣、寵物收藏、召喚
 
 ## 新卡池
 
-每次新卡池的訪談或企劃之前，先同步並核對最新的正式 HTTPS 部署、artifact、來源 revision 與 `origin/main`；來源最新不等於正式版最新。先讀一頁流程 [docs/new-card-pool-sop.md](docs/new-card-pool-sop.md)，標準在 [docs/card-pool-spec.md](docs/card-pool-spec.md)，CLI 契約在 [docs/card-pool-pipeline.md](docs/card-pool-pipeline.md)。
+先讀一頁流程 [docs/new-card-pool-sop.md](docs/new-card-pool-sop.md)（含不可省略的規則）；標準在 [docs/card-pool-spec.md](docs/card-pool-spec.md)，CLI 契約在 [docs/card-pool-pipeline.md](docs/card-pool-pipeline.md)。
 
-- **故事到卡圖：** 每個稀有度都要有可辨識的特徵、有意義的故事動作與可見的結果，記錄在 `plan.design` 與提示詞中，名稱／Lore／說明文字對齊，並在實際卡片尺寸檢查圖片。借用某種生物的氣質不代表混種外形；分清來源事實與原創改編。
-- **探險地區：** 每個新地區都需要生成的地區插畫、來源紀錄與圖片 hash，並在桌面／手機實際檢查地圖小卡與派遣視窗的裁切、載入與離線。佔位 SVG 不算完成。`images:check` 與 artifact 組裝會拒絕缺漏、無效或尺寸不足的地區 WebP。新池的實際背景要在每個 App 主題下與既有卡池並排比較。
-- **選主題：** AI 提 3 個主題方案讓使用者選一個，其餘由 AI 決定。內容用一份 `authoring.json` 經 `card-pool author` 產生，不再為每池寫一次性腳本。
-- **審核模式：** 企劃／內容／提示詞由 AI 審查（`card-pool approve-all` 依序用確切 hash 核准）。`brief.imageReviewMode` 設為 `human` 或 `ai-self`（舊 brief 缺欄位視為 human）。兩種模式都需要使用者對確切整包（同一個 package hash）做最終驗收並明確說「可以發布」，才能合併與發布。
-- **預設內容：** 12 隻（可調整）、一種必備的新食物、每隻寵物的送禮偏好與派遣專長、明確的新增／沿用地區評估。
-- **產圖費用：** 先盤點已安裝且適用的圖片工具，只用確認不額外計費的；費用不明或付費的服務一律不呼叫。卡圖與地區插畫目前由 Codex 內建產圖產生（`card-pool codex-handoff` 產生交接檔）。
-- **動畫檢視頁：** 最終驗收前，用通用檢視頁（`card-pool review-page <poolId>`，載入 pinned artifact 的實際模組、樣式與 presentation）並執行它的檢查，放在預覽站固定的審查路徑。包含完整登場、切換卡池的完整入場、單抽／十連、每個 UR 與有演出的 SSR、減少動態與重播；使用固定展示結果，不呼叫抽卡、錢包或收藏 API。human 模式才開給使用者看；ai-self 模式由 AI 內部審查。覺醒依獨立規格，只有受影響時才做卡池回歸。
+- 企劃前先核對最新的正式 HTTPS 部署、artifact、來源 revision 與 `origin/main`；來源最新不等於正式版最新。
+- 產圖只用確認不額外計費的工具。
+- 不論審核模式，合併與發布都要使用者對同一個 package hash 明確說「可以發布」。
 
 ## 新功能與更新檢查清單
 
-每次新功能、修 bug 或重構，開始前與送出前都照這份清單走；一鍵完整檢查是 `npm run check`（lint → 語法解析 → `npm test` → catalog → 圖片），CI 跑的是同一組。
+每次新功能、修 bug 或重構，開始前與送出前都照這份清單走；完整檢查是 `npm run check`（lint → 語法解析 → `npm test` → catalog → 圖片），pre-push 掛鉤與 CI 跑的是同一組。
 
 **開始前**
 - 先讀相關模組與既有測試（`devtools/` 同名 `*.test.mjs`），確認有沒有可重用的流程、helper 或測試 fixture。
@@ -75,12 +73,11 @@ QuestNote 是純靜態的瀏覽器 PWA（任務、習慣、寵物收藏、召喚
 
 **每個 bug 修正**
 - 先寫能重現的測試並確認它失敗，再修，再確認通過；測試檔開頭註明症狀與版本（例：`devtools/app-health-source.test.mjs`、`devtools/confirm-modal-once.test.mjs`）。
-- 修好的測試加進 `package.json` 的 `test` 清單；不要只靠手動驗證。
+- 測試檔命名為 `devtools/<名稱>.test.mjs` 就會被 `npm test` 納入；不要只靠手動驗證。
 
 **送出前**
-- 跑 `npm run check` 全部通過；只動局部時至少跑相關測試加 `npm run lint`。
-- 修改 runtime 程式（`src/`、`service-worker.js`、`index.html`、樣式）時：同步 `src/version.js` 與 `service-worker.js` 的 `CACHE_NAME`／版本註解；新增 runtime 檔案要加進 `service-worker.js` precache（`devtools/release-artifact.test.mjs` 會檢查）；新樣式檔同步 `src/styleParts.js`、`index.html`。
-- 有畫面的改動：在 `npm run serve`（<http://127.0.0.1:8000/>）用手機尺寸實際走過流程，先清掉 Service Worker 與 Cache 再測，記錄實際結果；檢查 console 沒有新的錯誤，設定頁「最近錯誤」為空。
+- 修改 runtime 程式（`src/`、`service-worker.js`、`index.html`、樣式）時要升版：`src/version.js` 的 `APP_VERSION` 與兩處 `CACHE_NAME`（測試與 CI 會擋不一致或沒升版）、`service-worker.js` 檔頭版本註解；新增 runtime 檔案加進 precache，新樣式檔同步 `src/styleParts.js`、`index.html`。
+- 有畫面的改動：跑 `npm run verify:browser`（至少 `--only` 相關的幾支），PR 說明附通過／失敗數。另外在 `npm run serve`（<http://127.0.0.1:8000/>）用手機尺寸實際走過流程，先清掉 Service Worker 與 Cache 再測，記錄實際結果；檢查 console 沒有新的錯誤，設定頁「最近錯誤」為空。
 - 真實 UI 流程（教學、任務、習慣、陪伴、備份）跑 `devtools/product-flow-browser-test.html` 與 `devtools/final-user-browser-test.html`：用 `.claude/launch.json` 的 `e2e-flows`（8765）／`e2e-final-user`（8766）啟動對應的隔離伺服器，在**看得見的**瀏覽器視窗執行（隱藏的視窗會凍結 CSS transition，modal 的 visibility 檢查會誤判）。
 - 使用者回報沒有描述時，先看設定頁版本卡的「最近錯誤」與回報表單的「環境資訊」（`src/errorLog.js` 會記下本次 session 的未捕捉錯誤與 unhandled rejection）。
 

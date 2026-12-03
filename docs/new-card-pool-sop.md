@@ -4,6 +4,16 @@
 
 指令都在 repository root 的 `dev` 上執行（不另開分支或 worktree，見 [CLAUDE.md](../CLAUDE.md)）。`<id>` 是 seriesId，通常等於 poolId。
 
+## 不可省略的規則
+
+- **故事到卡圖：** 每個稀有度都要有可辨識的特徵、有意義的故事動作與可見的結果，記錄在 `plan.design` 與提示詞中，名稱／Lore／說明文字對齊，並在實際卡片尺寸檢查圖片。借用某種生物的氣質不代表混種外形；分清來源事實與原創改編。
+- **探險地區：** 每個新地區都需要生成的地區插畫、來源紀錄與圖片 hash，並在桌面／手機實際檢查地圖小卡與派遣視窗的裁切、載入與離線。佔位 SVG 不算完成。`images:check` 與 artifact 組裝會拒絕缺漏、無效或尺寸不足的地區 WebP。新池的實際背景要在每個 App 主題下與既有卡池並排比較。
+- **選主題：** AI 提 3 個主題方案讓使用者選一個，其餘由 AI 決定。內容用一份 `authoring.json` 經 `card-pool author` 產生，不再為每池寫一次性腳本。
+- **審核模式：** 企劃／內容／提示詞由 AI 審查（`card-pool approve-all` 依序用確切 hash 核准）。`brief.imageReviewMode` 設為 `human` 或 `ai-self`（舊 brief 缺欄位視為 human）。兩種模式都需要使用者對確切整包（同一個 package hash）做最終驗收並明確說「可以發布」，才能合併與發布。
+- **預設內容：** 12 隻（可調整）、一種必備的新食物、每隻寵物的送禮偏好與派遣專長、明確的新增／沿用地區評估。
+- **產圖費用：** 先盤點已安裝且適用的圖片工具，只用確認不額外計費的；費用不明或付費的服務一律不呼叫。卡圖與地區插畫目前由 Codex 內建產圖產生（`card-pool codex-handoff` 產生交接檔）。
+- **動畫檢視頁：** 最終驗收前，用通用檢視頁（`card-pool review-page <poolId>`，載入 pinned artifact 的實際模組、樣式與 presentation）並執行它的檢查，放在預覽站固定的審查路徑。包含完整登場、切換卡池的完整入場、單抽／十連、每個 UR 與有演出的 SSR、減少動態與重播；使用固定展示結果，不呼叫抽卡、錢包或收藏 API。human 模式才開給使用者看；ai-self 模式由 AI 內部審查。覺醒依獨立規格，只有受影響時才做卡池回歸。
+
 ## 1. 同步正式版
 
 Fetch 最新 `origin/main`、`gh-pages`，讀取正式 HTTPS 的版本與 release descriptor／artifact manifest，核對部署 commit、artifact ID、reviewed source commit 與核對時間，記進 brief 的 `productionBaseline`。來源 main 最新不等於正式版最新；記錄 main 尚未發布的差異及處理方式，不把生成的 gh-pages 複製回 source。若有未發布內容，先完成 reconciliation，不可混入本池。舊 workspace 的 baseline、receipts、卡圖和 candidates 不重寫。

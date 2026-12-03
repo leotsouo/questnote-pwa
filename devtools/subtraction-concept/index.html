@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>QuestNote · 減法原型比較</title>
+  <link rel="icon" href="../../assets/icons/icon-192.png">
+  <link rel="stylesheet" href="study.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>減法原型比較</h1>
+    <div class="switch" role="group" aria-label="要看哪一邊">
+      <button type="button" data-mode="current" aria-pressed="false">現在</button>
+      <button type="button" data-mode="concept" aria-pressed="false">減法版</button>
+      <button type="button" data-mode="split" aria-pressed="true">並排</button>
+    </div>
+    <button type="button" id="reset">重來</button>
+  </header>
+  <p class="intro">兩邊做同一件事，看哪邊少點幾下、少打幾個字。「現在」是唯讀的，只能看；按了會顯示說明，不會改到存檔。</p>
+  <main class="panes" id="panes" data-mode="split">
+    <section class="pane" data-pane="current" aria-label="現在">
+      <h2>現在</h2>
+      <iframe src="../award-concept/current.html" title="目前的 QuestNote 首頁（唯讀）"></iframe>
+      <p class="effort" aria-live="off"><span data-clicks>點 0 下</span> · <span data-chars>打 0 字</span> · <span data-secs>0 秒</span></p>
+    </section>
+    <section class="pane" data-pane="concept" aria-label="減法版">
+      <h2>減法版</h2>
+      <iframe src="concept.html?demo=1" title="減法原型"></iframe>
+      <p class="effort" aria-live="off"><span data-clicks>點 0 下</span> · <span data-chars>打 0 字</span> · <span data-secs>0 秒</span></p>
+    </section>
+  </main>
+  <script type="module" src="study.js"></script>
+</body>
+</html>

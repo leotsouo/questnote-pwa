@@ -60,6 +60,9 @@
   <link rel="stylesheet" href="src/guided-onboarding.css">
   <link rel="stylesheet" href="src/encounter-invitation.css">
   <link rel="stylesheet" href="src/weekly-review.css">
+  <link rel="stylesheet" href="src/quick-voice.css">
+  <link rel="stylesheet" href="src/lite-home.css">
+  <link rel="stylesheet" href="src/lite-subpages.css">
   <link rel="stylesheet" href="src/seniorMode.css">
 </head>
 <body data-theme="default">
@@ -76,6 +79,27 @@
     </nav>
     <!-- 任務頁 -->
     <main id="view-tasks" class="view active">
+      <section id="lite-home" class="lh" aria-label="今天" tabindex="-1" hidden>
+        <div class="lh-strip" data-lh="strip"></div>
+        <div class="lh-notice" data-lh="notice"></div>
+        <div class="lh-list" data-lh="list"></div>
+        <div class="lh-dock" data-lh="dock">
+          <p class="lh-status-extra" id="lite-status-extra" data-lh="status-extra" role="status" aria-live="polite"></p>
+          <div class="lh-status" id="lite-status">
+            <p class="lh-status-text" id="lite-status-text" data-lh="status-text" role="status" aria-live="polite"></p>
+            <button type="button" class="lh-status-action" id="lite-status-action" data-lh="status-action" hidden></button>
+          </div>
+          <div class="lh-add-when" data-lh="add-when" role="group" aria-label="排到哪天" hidden>
+            <button type="button" class="lh-chip" data-lh="pick-tomorrow" aria-pressed="false">明天</button>
+            <label class="lh-chip lh-chip-date"><span>選日期</span><input type="date" data-lh="pick-date" aria-label="選日期"></label>
+          </div>
+          <div class="lh-add-row">
+            <input type="text" class="lh-add-input" id="lite-add-input" data-lh="add-input" placeholder="加一件事…" aria-label="加一件事" autocomplete="off" enterkeyhint="done" maxlength="200">
+            <button type="button" class="lh-add-go" data-lh="add" hidden>加入</button>
+            <button type="button" class="lh-mic" data-lh="voice" aria-label="用說的新增"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
+          </div>
+        </div>
+      </section>
       <header id="senior-home-intro" class="senior-only senior-home-intro" hidden>
         <div class="senior-home-brand"><img src="assets/brand/questnote-icon-192.png" alt="" width="32" height="32"><span>QuestNote</span><span>易讀模式</span></div>
         <p id="senior-today-date"></p>
@@ -154,6 +178,9 @@
       <section id="companion-section" class="companion-section"></section>
       <section id="bond-journey-home" class="bond-home-section normal-only" aria-label="夥伴故事與同行約定" hidden></section>
 
+      <nav id="lite-peek-bar" class="lp-peek-bar" aria-label="每日" hidden>
+        <button type="button" class="lp-back" id="lite-peek-back" aria-label="返回更多"><span aria-hidden="true">‹</span> 更多</button>
+      </nav>
       <section id="home-hub" class="home-hub normal-only" aria-label="首頁功能選單">
         <div class="home-hub__icons" role="tablist" aria-label="每日祝福、冒險任務、稱號">
           <button type="button" class="home-hub__icon" data-action="home-hub" data-hub="blessing" role="tab" aria-expanded="false" aria-label="每日祝福">
@@ -181,11 +208,25 @@
         </div>
       </section>
 
+      <button id="btn-voice-task" class="fab fab--voice" aria-label="語音新增任務"><span class="qn-icon twilight-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg></span></button>
       <button id="btn-add-task" class="fab" aria-label="新增任務">＋</button>
     </main>
 
     <!-- 召喚頁 -->
     <main id="view-gacha" class="view">
+      <section id="lite-gacha" class="lg" aria-label="召喚" hidden>
+        <button type="button" class="lg-back" data-lg-action="back" aria-label="返回夥伴"><span aria-hidden="true">‹</span> 夥伴</button>
+        <h1 class="lg-title">召喚</h1>
+        <div data-lg="pool"></div>
+        <div data-lg="hero"></div>
+        <button type="button" class="lg-pull" data-lg-action="pull" data-lg-count="1" disabled>召喚一次</button>
+        <button type="button" class="lg-pull-ten" data-lg-action="pull" data-lg-count="10" disabled>召喚十次</button>
+        <p class="lg-wallet" data-lg="wallet"></p>
+        <p class="lg-pity" data-lg="pity"></p>
+        <button type="button" class="lg-row" data-lg-action="details" aria-expanded="false" aria-controls="gacha-panel"><span class="lg-row-name">機率與詳情</span><span class="lg-chevron" aria-hidden="true">⌄</span></button>
+        <button type="button" class="lg-link" data-lg-action="preview" hidden>夥伴一覽<span class="lg-chevron" aria-hidden="true">›</span></button>
+        <p class="lh-sr" data-lg="live" aria-live="polite"></p>
+      </section>
       <header class="page-header">
         <div class="page-header__inner">
           <h1 class="page-title">召喚</h1>
@@ -312,6 +353,15 @@
 
     <!-- 圖鑑頁 -->
     <main id="view-collection" class="view">
+      <section id="lite-collection" class="lc" aria-label="圖鑑" hidden>
+        <div class="lc-head" data-lc="head"></div>
+        <div class="lc-body">
+          <input id="lite-collection-search" class="lc-search" type="search" placeholder="找名字，或打 N / R / SR / SSR / UR" aria-label="搜尋夥伴" autocomplete="off" enterkeyhint="search">
+          <p class="lh-sr" data-lc="live" aria-live="polite"></p>
+          <div data-lc="met"></div>
+          <div data-lc="unmet"></div>
+        </div>
+      </section>
       <header class="page-header">
         <div class="page-header__inner">
           <h1 class="page-title">圖鑑</h1>
@@ -344,6 +394,15 @@
 
     <!-- 探險頁 -->
     <main id="view-expedition" class="view">
+      <section id="lite-expedition" class="le" aria-label="探險" hidden>
+        <button type="button" class="le-back" data-le-action="back" aria-label="返回夥伴"><span aria-hidden="true">‹</span> 夥伴</button>
+        <h1 class="le-title">探險</h1>
+        <p class="le-energy" data-le="energy"></p>
+        <div data-le="team"></div>
+        <ul class="le-areas" data-le="areas" aria-label="探險地區"></ul>
+        <button type="button" class="le-row" data-le="more" data-le-action="more" data-le-focus="more" aria-expanded="false" aria-controls="expedition-camp exploration-panel expedition-archive"><span class="le-row-name">更多探險</span><span class="le-chevron" aria-hidden="true">⌄</span></button>
+        <p class="lh-sr" data-le="live" aria-live="polite"></p>
+      </section>
       <header class="page-header">
         <div class="page-header__inner">
           <h1 class="page-title">探險</h1>
@@ -360,9 +419,24 @@
       <section id="expedition-pets" class="expedition-pets"></section>
     </main>
 
+    <!-- 夥伴頁（只在減法首頁啟用時可到達） -->
+    <main id="view-partner" class="view lp" aria-label="夥伴">
+      <div class="lp-hero" data-lh="partner-hero"></div>
+      <div class="lp-notice" data-lh="partner-notice" role="status" hidden></div>
+      <nav class="lp-rows" aria-label="夥伴的去處">
+        <button type="button" class="lp-row" data-lh-go="gacha"><span class="lp-row-name">召喚</span><span class="lp-row-word" data-lh-word="gacha"></span><span class="lp-chevron" aria-hidden="true">›</span></button>
+        <button type="button" class="lp-row" data-lh-go="collection"><span class="lp-row-name">圖鑑</span><span class="lp-row-word" data-lh-word="collection"></span><span class="lp-chevron" aria-hidden="true">›</span></button>
+        <button type="button" class="lp-row" data-lh-go="expedition"><span class="lp-row-name">探險</span><span class="lp-row-word" data-lh-word="expedition"></span><span class="lp-chevron" aria-hidden="true">›</span></button>
+        <button type="button" class="lp-row" data-lh-go="workshop"><span class="lp-row-name">工坊</span><span class="lp-row-word" data-lh-word="workshop"></span><span class="lp-chevron" aria-hidden="true">›</span></button>
+        <button type="button" class="lp-row" data-lh-go="achievements"><span class="lp-row-name">成就</span><span class="lp-row-word" data-lh-word="achievements"></span><span class="lp-chevron" aria-hidden="true">›</span></button>
+        <button type="button" class="lp-row lp-row--quiet" data-lh-go="more"><span class="lp-row-name">更多</span><span class="lp-chevron" aria-hidden="true">›</span></button>
+      </nav>
+    </main>
+
     <!-- 更多頁 -->
     <main id="view-more" class="view">
       <header class="page-header">
+        <button type="button" class="lp-back lite-only" data-goto="partner" aria-label="返回夥伴"><span aria-hidden="true">‹</span> 夥伴</button>
         <div class="page-header__inner">
           <h1 class="page-title">更多</h1>
           <p class="page-subtitle">日常功能、成長紀錄與 App 設定</p>
@@ -370,6 +444,7 @@
       </header>
 
       <section class="more-menu card" aria-label="更多功能">
+        <h2 class="more-group lite-only" data-more-group="daily">日常</h2>
         <button class="more-menu-item" data-goto="habits" type="button">
           <span class="more-menu-icon">🔄</span>
           <span class="more-menu-text">
@@ -388,6 +463,22 @@
           <span class="more-menu-badge" id="more-daily-blessing-badge" hidden aria-hidden="true"></span>
           <span class="more-menu-arrow">›</span>
         </button>
+        <button class="more-menu-item lite-only" data-action="open-mailbox" data-lite-row="mailbox" type="button">
+          <span class="more-menu-icon" aria-hidden="true">📮</span>
+          <span class="more-menu-text">
+            <span class="more-menu-label">信箱</span>
+            <span class="more-menu-desc">公告與禮物</span>
+          </span>
+          <span class="more-menu-arrow" aria-hidden="true">›</span>
+        </button>
+        <button class="more-menu-item lite-only normal-only" data-action="daily-open-race" data-lite-row="casino" type="button" aria-haspopup="dialog">
+          <span class="more-menu-icon" aria-hidden="true">🎲</span>
+          <span class="more-menu-text">
+            <span class="more-menu-label">星辰賭場</span>
+            <span class="more-menu-desc">每天一場的小比賽</span>
+          </span>
+          <span class="more-menu-arrow" aria-hidden="true">›</span>
+        </button>
         <button class="more-menu-item normal-only" data-goto="achievements" type="button">
           <span class="more-menu-icon">🏅</span>
           <span class="more-menu-text">
@@ -405,6 +496,7 @@
           </span>
           <span class="more-menu-arrow">›</span>
         </button>
+        <h2 class="more-group lite-only" data-more-group="other">其他</h2>
         <button class="more-menu-item normal-only" data-goto="handbook" type="button">
           <span class="more-menu-icon">📖</span>
           <span class="more-menu-text">
@@ -649,6 +741,17 @@
           <p class="page-subtitle">冒險紀錄、獎勵與稱號</p>
         </div>
       </header>
+      <section id="lite-achievements" class="la" aria-label="成就清單" hidden>
+        <div class="la-filters" role="group" aria-label="篩選成就">
+          <button type="button" class="la-filter" data-la-filter="all" aria-pressed="true">全部</button>
+          <button type="button" class="la-filter" data-la-filter="claimable" aria-pressed="false">可領取</button>
+          <button type="button" class="la-filter" data-la-filter="done" aria-pressed="false">已完成</button>
+        </div>
+        <div class="la-claim-all" data-la="claimAll"></div>
+        <ul class="la-list" data-la="list" aria-label="成就"></ul>
+        <button type="button" class="la-titles" data-la="titles" data-la-action="titles">稱號管理</button>
+        <p class="lh-sr" data-la="live" aria-live="polite"></p>
+      </section>
 
       <section id="achievement-summary" class="achievement-summary card"></section>
       <section id="achievement-title-bar" class="achievement-title-bar card"></section>
@@ -681,6 +784,14 @@
           <p class="page-subtitle">使用探險取得的材料製作禮物，提升寵物親密度。</p>
         </div>
       </header>
+      <section id="lite-workshop" class="lw" aria-label="工坊" hidden>
+        <div class="lw-tabs" role="group" aria-label="工坊分頁">
+          <button type="button" class="lw-tab" data-lw-tab="craft" aria-pressed="true">製作</button>
+          <button type="button" class="lw-tab" data-lw-tab="gift" aria-pressed="false">送禮</button>
+        </div>
+        <ul class="lw-list" data-lw="list" aria-label="配方"></ul>
+        <p class="lh-sr" data-lw="live" aria-live="polite"></p>
+      </section>
 
       <section id="workshop-summary" class="workshop-summary card"></section>
 
@@ -713,6 +824,17 @@
         <p id="reading-mode-description" class="settings-section-note">隨時可以切回一般模式。任務、夥伴、收藏與獎勵完全共用。</p>
         <p id="reading-mode-result" class="settings-section-note" role="status" aria-live="polite"></p>
         <button type="button" class="btn btn--ghost senior-only" data-senior-action="guide-restart" hidden>再練習一次新增與完成任務</button>
+      </section>
+
+      <section class="card settings-lite-home" id="lite-home-setting" aria-labelledby="lite-home-heading">
+        <h2 id="lite-home-heading" class="section-title">首頁樣式</h2>
+        <label class="settings-toggle" for="lite-home-toggle">
+          <span class="settings-toggle__text"><span class="settings-toggle__label">減法首頁（實驗）</span><span class="settings-toggle__desc">首頁只留今天要做的事、一行新增和你的夥伴。</span></span>
+          <input type="checkbox" id="lite-home-toggle" class="settings-toggle__input" role="switch" aria-describedby="lite-home-description">
+          <span class="settings-toggle__switch" aria-hidden="true"></span>
+        </label>
+        <p id="lite-home-description" class="settings-section-note">只影響這台裝置，只在預覽版提供。任務與獎勵不受影響，隨時可以切回原本的首頁。</p>
+        <p id="lite-home-senior-note" class="settings-section-note" hidden>易讀模式開啟時使用原本的首頁。</p>
       </section>
 
       <section class="card settings-font-size" aria-labelledby="font-size-heading">
@@ -907,6 +1029,13 @@
         </div>
       </section>
 
+      <div class="ls-advanced lite-only" id="lite-settings-advanced">
+        <button type="button" class="ls-advanced-row" data-ls-action="advanced" aria-expanded="false">
+          <span class="ls-advanced-name">進階</span><span class="ls-chevron" aria-hidden="true">⌄</span>
+        </button>
+        <p class="lh-sr" data-ls="live" aria-live="polite"></p>
+      </div>
+
       <section class="card">
         <h2 class="section-title">意見與問題回報</h2>
         <p class="settings-section-note">遇到異常或有新點子？整理回報並交給開發者。</p>
@@ -1014,6 +1143,10 @@
       <button class="nav-item" data-view="more" aria-label="更多">
         <span class="nav-icon">⋯</span>
         <span class="nav-label">更多</span>
+      </button>
+      <button class="nav-item lite-only" data-view="partner" aria-label="夥伴">
+        <span class="nav-icon">🐾</span>
+        <span class="nav-label">夥伴</span>
       </button>
     </nav>
   </div>

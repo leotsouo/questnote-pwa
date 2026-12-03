@@ -39,14 +39,13 @@ import { handleAchievementCheckAfterAction } from './achievementsView.js';
 import { initWebMigrationCard } from './webMigrationView.js';
 
 // Bound from src/ui.js by connectSettingsView() so this module never imports ui.js back.
-let applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog;
+let applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderLiteHomeSetting, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog;
 
 export function connectSettingsView(deps) {
-  ({ applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog } = deps);
+  ({ applyReduceMotionClass, applyTheme, notifyBondUnlocks, onRefresh, openConfirmModal, renderFontSizePickerState, renderLiteHomeSetting, renderThemePickerState, setText, showToast, state, switchView, uiDebugLog } = deps);
 }
 
 let pendingImportBackup = null;
-let pendingImportFileName = '';
 let pendingImportWarnings = [];
 function formatBackupDateTime(isoString) {
   if (!isoString) return '無資料';
@@ -63,7 +62,6 @@ function formatBackupDateTime(isoString) {
 
 function resetImportUI() {
   pendingImportBackup = null;
-  pendingImportFileName = '';
   pendingImportWarnings = [];
 
   const fileInput = document.getElementById('import-file-input');
@@ -164,7 +162,6 @@ async function handleImportFileSelect(file) {
 
     const normalized = normalizeBackupPayload(rawBackup);
     pendingImportBackup = normalized;
-    pendingImportFileName = file.name;
     pendingImportWarnings = validation.warnings || [];
 
     const preview = previewBackup(normalized, {
@@ -461,6 +458,8 @@ export function renderVersionInfo() {
 export function renderSettingsView() {
   void renderReminderSettings();
   renderVersionInfo();
+  // Lite home switch: removed from the DOM on production and iOS (not only hidden by CSS).
+  renderLiteHomeSetting?.();
 
   if (!state) return;
 
