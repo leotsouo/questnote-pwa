@@ -1002,9 +1002,9 @@ test('source guard: the old workshop and achievements views only add the redraw 
 });
 
 test('version and precache include the workshop and achievements views', () => {
-  assert.equal(APP_VERSION, '3.26.0');
-  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3260-lite-subpages');
-  assert.ok(readRoot('service-worker.js').includes('V3.26.0'));
+  assert.equal(APP_VERSION, '3.26.1');
+  assert.equal(CACHE_NAME, 'questnote-preview-cache-v3261-hardening');
+  assert.ok(readRoot('service-worker.js').includes('V3.26.1'));
   for (const file of ['src/ui/liteWorkshopView.js', 'src/ui/liteAchievementsView.js']) {
     assert.ok(readRoot('service-worker.js').includes(`'${file}',`), `${file} in PRECACHE_URLS`);
     assert.ok(readRoot('src/uiSourceParts.js').includes(`'${file}',`), `${file} in uiSourceParts`);
@@ -1043,4 +1043,21 @@ test('source guard: the lite workshop and achievements pages remember the old va
     assertInOrder(functionSource(source, restore), [`${store} = null`, restore === 'restoreOldTab' ? 'handleWorkshopTabClick' : 'setAchievementFilter(']);
     assert.match(functionSource(source, 'bindModeWatch'), new RegExp(`!isLiteHomeActive\\(\\)\\) ${restore}\\(\\)`), `${file} restores from the mode watch`);
   }
+});
+
+// V3.26.1: found by review before the release. Each one lost input, a tap or the old page's state.
+test('lite pages keep typed input, taps and the old page state (V3.26.1)', () => {
+  const has = (file, name, text, why) => assert.ok(functionSource(readRoot(`src/ui/${file}.js`), name).includes(text), `${file} ${name}: ${why}`);
+  has('liteHomeView', 'applyLiteHomeToDocument', 'if (liteUi.expandedId) void queueWrite(finishEditor);', 'an old draft cannot overwrite newer edits');
+  has('liteHomeView', 'editorHtml', 'value="${escapeHtml(liteUi.draft.sub)}"', 'a redraw keeps the typed small step');
+  has('liteHomeView', 'collapse', 'queueWrite(finishEditor)', 'closing goes through finishEditor');
+  has('liteHomeView', 'finishEditor', '...(task.subtasks || []), { text }', 'closing saves a small step typed without Enter');
+  has('liteHomeView', 'toggleTask', 'onAction: () => afterWrites(', '復原 waits for the running write');
+  has('liteHomeView', 'toggleHabit', 'onAction: () => afterWrites(', '復原 waits for the running write');
+  has('liteExpeditionView', 'claim', 'button.disabled = false;', 'a failed claim can be repeated');
+  has('liteAchievementsView', 'claim', 'button.disabled = false;', 'a failed claim can be repeated');
+  has('liteWorkshopView', 'craft', 'button.disabled = false;', 'a failed craft can be repeated');
+  has('liteWorkshopView', 'onClick', 'origTab ??= getWorkshopTab()', 'the old tab is remembered before the first change');
+  has('liteWorkshopView', 'renderLiteWorkshop', 'if (!on) { restoreOldTab(); return; }', 'a refused restore is tried again');
+  has('liteAchievementsView', 'onClick', 'origFilter ??= getAchievementFilter()', 'the old filter is remembered before the first change');
 });
